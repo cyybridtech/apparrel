@@ -11,12 +11,31 @@ export const isDbConfigured = Boolean(databaseUrl);
 const loadSslCa = (): string | undefined => {
   if (!sslCaEnv) return undefined;
 
-  const looksLikePath = sslCaEnv.startsWith(".") || sslCaEnv.includes("/") || sslCaEnv.endsWith(".pem");
-  if (looksLikePath && fs.existsSync(sslCaEnv)) {
-    return fs.readFileSync(sslCaEnv, "utf8");
+  const trimmed = sslCaEnv.trim();
+  if (!trimmed) return undefined;
+
+  const looksLikePath =
+    !trimmed.includes("BEGIN CERTIFICATE") &&
+    (trimmed.startsWith(".") || trimmed.includes("/") || trimmed.endsWith(".pem"));
+  if (looksLikePath && fs.existsSync(trimmed)) {
+    return fs.readFileSync(trimmed, "utf8");
   }
 
-  return sslCaEnv;
+  // Handle escaped newlines pasted into single-line Vercel env vars
+  const unescaped = trimmed.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n");
+  if (unescaped.includes("BEGIN CERTIFICATE")) {
+    return unescaped;
+  }
+
+  // Handle optional base64-encoded PEM certificate
+  try {
+    const decoded = Buffer.from(trimmed, "base64").toString("utf8");
+    if (decoded.includes("BEGIN CERTIFICATE")) {
+      return decoded;
+    }
+  } catch {}
+
+  return unescaped;
 };
 
 const getPoolConfig = (): mysql.PoolOptions => {
@@ -29,6 +48,7 @@ const getPoolConfig = (): mysql.PoolOptions => {
     const sanitizedUrlStr = databaseUrl.replace(/([?&])ssl=(true|false|1|0)/gi, "$1_ssl_flag=$2");
     const url = new URL(sanitizedUrlStr);
     const sslCa = loadSslCa();
+    const rejectUnauthorized = process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false";
 
     const poolConfig: mysql.PoolOptions = {
       host: url.hostname,
@@ -40,13 +60,17 @@ const getPoolConfig = (): mysql.PoolOptions => {
       connectionLimit: 10,
       queueLimit: 0,
       connectTimeout: 20000,
+      enableKeepAlive: true,
+      keepAliveInitialDelay: 0,
     };
 
     poolConfig.ssl = {
       minVersion: "TLSv1.2",
-      rejectUnauthorized: true,
+      rejectUnauthorized,
+      // SNI hostname is required by TiDB Cloud Serverless TLS gateways
+      servername: url.hostname,
       ...(sslCa ? { ca: sslCa } : {}),
-    };
+    } as mysql.SslOptions;
 
     return poolConfig;
   } catch (err) {

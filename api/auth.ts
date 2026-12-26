@@ -561,8 +561,14 @@ export function createAuthHandler(db: DatabaseClient | null, env: Env = process.
           message = `Could not connect to the database (${code}). Check DATABASE_URL in Vercel.`;
         } else if (code === "ER_ACCESS_DENIED_ERROR" || code === "ER_DBACCESS_DENIED_ERROR") {
           message = `Database login was denied (${code}). Check username/password in DATABASE_URL.`;
-        } else if (code === "HANDSHAKE_NO_SSL_SUPPORT" || code === "DEPTH_ZERO_SELF_SIGNED_CERT" || code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" || code === "SELF_SIGNED_CERT_IN_CHAIN") {
-          message = `Database TLS/SSL verification failed (${code}). Set DATABASE_SSL_CA in Vercel if required by TiDB.`;
+        } else if (
+          code === "HANDSHAKE_SSL_ERROR" ||
+          code === "HANDSHAKE_NO_SSL_SUPPORT" ||
+          code === "DEPTH_ZERO_SELF_SIGNED_CERT" ||
+          code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ||
+          code === "SELF_SIGNED_CERT_IN_CHAIN"
+        ) {
+          message = `Database TLS/SSL handshake failed (${code}). Check DATABASE_URL host/port (TiDB Cloud uses 4000) and DATABASE_SSL_CA in Vercel.`;
         } else if (code === "ER_BAD_FIELD_ERROR") {
           message = `Database users/sellers table is missing an expected column (${code}).`;
         } else if (code === "ER_NO_SUCH_TABLE") {
