@@ -78,17 +78,17 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
       <header
         className={`sticky top-0 z-40 border-b transition-all duration-300 ${
           scrolled
-            ? "bg-white/88 backdrop-blur-xl shadow-[0_8px_30px_rgba(15,23,42,0.08)] border-slate-200/80"
-            : "bg-white/92 backdrop-blur-lg border-slate-100"
+            ? "bg-black/95 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.35)] border-neutral-800"
+            : "bg-black border-neutral-900"
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20">
+          <div className="flex items-center justify-between h-16 sm:h-20">
             {/* Mobile menu trigger */}
             <div className="flex items-center lg:hidden">
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="p-2 -ml-2 text-slate-700 hover:text-slate-950 rounded-xl"
+                className="p-2 -ml-2 text-neutral-300 hover:text-white rounded-md"
                 aria-label="Toggle Navigation"
               >
                 {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -98,32 +98,28 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
             {/* Brand Logo */}
             <div className="flex items-center gap-6">
               <Link to="/" className="flex items-center gap-2.5 group">
-                <span className="font-heading font-black tracking-tight text-2xl sm:text-3xl text-slate-950 uppercase group-hover:opacity-80 transition-opacity">
-                  CYYBRID<span className="text-slate-400">.</span>
-                </span>
-                <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono font-bold tracking-widest uppercase bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full border border-slate-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  RETAIL PLATFORM
+                <span className="font-heading font-black tracking-tight text-2xl sm:text-3xl text-white uppercase group-hover:opacity-85 transition-opacity">
+                  CYYBRID<span className="text-[#c8a24a]">.</span>
                 </span>
               </Link>
 
               {/* Desktop Nav Links */}
-              <nav className="hidden lg:flex items-center gap-1 xl:gap-2 ml-4">
+              <nav className="hidden lg:flex items-center gap-1 ml-2">
                 {NAV_LINKS.map((link) => {
                   const active = isActive(link.path);
                   return (
                     <Link
                       key={link.path}
                       to={link.path}
-                      className={`relative px-3.5 py-1.5 text-xs font-semibold tracking-wide rounded-full transition-all duration-150 flex items-center gap-1.5 ${
+                      className={`relative px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.1em] rounded-md transition-all duration-150 flex items-center gap-1.5 ${
                         active
-                          ? "bg-slate-950 text-white shadow-sm"
-                          : "text-slate-600 hover:text-slate-950 hover:bg-slate-50"
+                          ? "bg-white text-black"
+                          : "text-neutral-300 hover:text-white hover:bg-neutral-900"
                       }`}
                     >
                       {link.label}
                       {link.badge && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#c8a24a] animate-pulse" />
                       )}
                     </Link>
                   );
@@ -132,11 +128,11 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
             </div>
 
             {/* Right Action Icons */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-2.5">
               {/* Search Trigger */}
               <button
                 onClick={onOpenSearch}
-                className="p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-full transition-colors"
+                className="p-2 text-neutral-300 hover:text-white hover:bg-neutral-900 rounded-md transition-colors"
                 title="Search marketplace (Press /)"
                 aria-label="Search"
               >
@@ -146,13 +142,13 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
               {/* Wishlist Icon */}
               <Link
                 to="/wishlist"
-                className="relative p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-full transition-colors"
+                className="relative p-2 text-neutral-300 hover:text-white hover:bg-neutral-900 rounded-md transition-colors"
                 title="Wishlist"
                 aria-label="Wishlist"
               >
                 <Heart className="w-5 h-5" />
                 {totalWishlistCount > 0 && (
-                  <span className="absolute top-1 right-1 flex items-center justify-center min-w-[17px] h-[17px] px-1 text-[10px] font-mono font-bold text-white bg-slate-900 rounded-full">
+                  <span className="absolute top-1 right-1 flex items-center justify-center min-w-[16px] h-[16px] px-1 text-[9px] font-mono font-bold text-black bg-[#e5c675] rounded-full">
                     {totalWishlistCount}
                   </span>
                 )}
@@ -163,11 +159,11 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
                 <div className="relative group">
                   <button
                     onClick={() => navigate("/account")}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200/80 hover:border-slate-300 text-xs font-medium text-slate-800 transition-colors"
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-neutral-900 border border-neutral-800 hover:border-[#c8a24a] text-xs font-medium text-white transition-colors"
                   >
-                    <User className="w-3.5 h-3.5 text-slate-700" />
+                    <User className="w-3.5 h-3.5 text-[#e5c675]" />
                     <span className="hidden md:inline font-bold">{user.name.split(" ")[0]}</span>
-                    <span className="text-[10px] font-mono bg-slate-200/70 text-slate-700 px-1.5 py-0.5 rounded capitalize">
+                    <span className="text-[10px] font-mono bg-neutral-800 text-neutral-200 px-1.5 py-0.5 rounded capitalize">
                       {user.role}
                     </span>
                   </button>
@@ -175,7 +171,7 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
               ) : (
                 <Link
                   to="/signin"
-                  className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:text-slate-950 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"
+                  className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-neutral-200 hover:text-white border border-neutral-800 hover:border-neutral-600 rounded-md transition-colors"
                 >
                   <User className="w-3.5 h-3.5" />
                   <span>Sign In</span>
@@ -185,23 +181,23 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
               {/* Seller / Admin Portal Direct Button */}
               <Link
                 to="/admin"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors shadow-sm"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-neutral-900 border border-neutral-800 hover:border-[#c8a24a] text-white text-xs font-bold transition-colors"
                 title="Cyybrid Seller Center & Admin Cockpit"
               >
-                <Store className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="hidden xl:inline">Seller Center</span>
+                <Store className="w-3.5 h-3.5 text-[#e5c675]" />
+                <span className="hidden xl:inline">Seller Hub</span>
               </Link>
 
               {/* Shopping Bag Trigger */}
               <button
                 onClick={openCart}
-                className="relative flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-950 hover:bg-black text-white text-xs font-bold transition-transform active:scale-95 shadow-sm"
+                className="relative flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-white hover:bg-[#e5c675] text-black text-xs font-extrabold transition-colors active:scale-95"
                 aria-label="Shopping Cart"
               >
-                <ShoppingBag className="w-4 h-4 text-emerald-400" />
+                <ShoppingBag className="w-4 h-4" />
                 <span className="font-mono">{totalItemsCount}</span>
                 {totalItemsCount > 0 && (
-                  <span className="hidden md:inline font-mono text-[11px] opacity-80 border-l border-slate-700 pl-2">
+                  <span className="hidden md:inline font-mono text-[11px] opacity-80 border-l border-black/20 pl-2">
                     {formatPrice(subtotalCents)}
                   </span>
                 )}

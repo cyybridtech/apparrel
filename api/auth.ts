@@ -554,8 +554,23 @@ export function createAuthHandler(db: DatabaseClient | null, env: Env = process.
       return res.status(200).json({ success: true, message: "Security credentials updated.", token, user: safeUser, seller });
     } catch (error) {
       const status = error instanceof AuthError ? error.status : 500;
-      const message = error instanceof AuthError ? error.message : "Authentication service is temporarily unavailable.";
-      const code = (error as { code?: string })?.code;
+      const code = (error as { code?: string })?.code || "";
+      let message = error instanceof AuthError ? error.message : "Authentication service is temporarily unavailable.";
+      if (!(error instanceof AuthError) && code) {
+        if (code === "ECONNREFUSED" || code === "ETIMEDOUT" || code === "ENOTFOUND" || code === "ECONNRESET") {
+          message = `Could not connect to the database (${code}). Check DATABASE_URL in Vercel.`;
+        } else if (code === "ER_ACCESS_DENIED_ERROR" || code === "ER_DBACCESS_DENIED_ERROR") {
+          message = `Database login was denied (${code}). Check username/password in DATABASE_URL.`;
+        } else if (code === "HANDSHAKE_NO_SSL_SUPPORT" || code === "DEPTH_ZERO_SELF_SIGNED_CERT" || code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" || code === "SELF_SIGNED_CERT_IN_CHAIN") {
+          message = `Database TLS/SSL verification failed (${code}). Set DATABASE_SSL_CA in Vercel if required by TiDB.`;
+        } else if (code === "ER_BAD_FIELD_ERROR") {
+          message = `Database users/sellers table is missing an expected column (${code}).`;
+        } else if (code === "ER_NO_SUCH_TABLE") {
+          message = `Database table is missing (${code}).`;
+        } else {
+          message = `Authentication service encountered a database error (${code}).`;
+        }
+      }
       console.error("Persistent authentication request failed", { route, status, code });
       return res.status(status).json({ error: message });
     }
