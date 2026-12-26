@@ -15,6 +15,7 @@ export interface UserAddress {
 
 export interface UserProfile extends User {
   addresses?: UserAddress[];
+  tier?: "Member" | "Silver" | "Gold" | "Platinum";
   rewardPoints?: number;
 }
 
@@ -220,7 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        user,
+        user: user ? { ...user, tier: user.tier || "Member", rewardPoints: user.rewardPoints || 0 } : null,
         isAuthenticated: Boolean(user),
         isAdmin: role === "admin",
         isSeller: role === "seller",

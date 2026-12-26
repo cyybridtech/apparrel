@@ -175,13 +175,13 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
                   </button>
                 </div>
               ) : (
-                <button
-                  onClick={() => openAuthModal("login")}
+                <Link
+                  to="/signin"
                   className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:text-slate-950 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"
                 >
                   <User className="w-3.5 h-3.5" />
                   <span>Sign In</span>
-                </button>
+                </Link>
               )}
 
               {/* Seller / Admin Portal Direct Button */}
@@ -267,16 +267,14 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
                   </button>
                 </div>
               ) : (
-                <button
-                  onClick={() => {
-                    openAuthModal("login");
-                    setMobileMenuOpen(false);
-                  }}
+                <Link
+                  to="/signin"
+                  onClick={() => setMobileMenuOpen(false)}
                   className="w-full py-2.5 rounded-xl bg-slate-100 text-slate-900 text-xs font-bold flex items-center justify-center gap-2"
                 >
                   <User className="w-4 h-4" />
                   <span>Sign In / Register</span>
-                </button>
+                </Link>
               )}
             </div>
           </div>

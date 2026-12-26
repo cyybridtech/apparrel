@@ -63,12 +63,12 @@ export function AnnouncementBar() {
               <span>{user.role === "customer" ? "Marketplace" : user.role} Member</span>
             </Link>
           ) : (
-            <button
-              onClick={() => openAuthModal("register")}
+            <Link
+              to="/signup"
               className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-indigo-400 hover:text-indigo-300 transition-colors uppercase tracking-wider"
             >
               <span>Join VIP Club</span>
-            </button>
+            </Link>
           )}
 
           <button

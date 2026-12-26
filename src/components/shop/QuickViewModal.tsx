@@ -8,10 +8,11 @@ import { useWishlist } from "../../context/WishlistContext";
 
 interface QuickViewModalProps {
   product: Product | null;
+  isOpen?: boolean;
   onClose: () => void;
 }
 
-export function QuickViewModal({ product, onClose }: QuickViewModalProps) {
+export function QuickViewModal({ product, isOpen = true, onClose }: QuickViewModalProps) {
   const [selectedSize, setSelectedSize] = useState<string>("");
   const [selectedImg, setSelectedImg] = useState<number>(0);
   const [qty, setQty] = useState(1);
@@ -20,7 +21,7 @@ export function QuickViewModal({ product, onClose }: QuickViewModalProps) {
   const { toggleWishlist, isInWishlist } = useWishlist();
   const { formatPrice } = useCurrency();
 
-  if (!product) return null;
+  if (!product || !isOpen) return null;
 
   // Set default size if none selected
   const activeSize = selectedSize || (product.sizes[0]?.label ?? "");

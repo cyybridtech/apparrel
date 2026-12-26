@@ -71,18 +71,20 @@ export function AccountPage() {
           </p>
         </div>
         <div className="flex gap-3 justify-center pt-2">
-          <button
-            onClick={() => openAuthModal("login")}
+          <Link
+            to="/signin"
+            state={{ from: "/account" }}
             className="btn-primary text-xs py-3 px-6 rounded-2xl"
           >
             Sign In
-          </button>
-          <button
-            onClick={() => openAuthModal("register")}
+          </Link>
+          <Link
+            to="/signup"
+            state={{ from: "/account" }}
             className="btn-secondary text-xs py-3 px-6 rounded-2xl"
           >
             Create Account
-          </button>
+          </Link>
         </div>
       </div>
     );
