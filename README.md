@@ -3,9 +3,6 @@
 A retail operations SaaS foundation for malls, supermarkets, and independent shops, built with **TypeScript**, **React**, **Express**, **Drizzle**, and TiDB/MySQL. Each customer business is modeled as an isolated organization with its own branches, staff, roles, products, inventory, orders, and audit history. The project remains an in-progress prototype: a dedicated Vercel auth function is being wired to TiDB, while the legacy catalog and operations API still uses in-memory state, tenant authorization is not yet enforced in those endpoints, and payment verification/webhooks are not implemented. Do not use it to process live orders or deploy it as a production retail system yet.
 
 See the [multi-tenant architecture, RBAC model, and safe migration plan](docs/architecture/multi-tenant-retail-saas.md).
-
----
-
 ## 🌟 Key Features
 
 ### 1. Tenant-scoped retail catalog (foundation in progress)
