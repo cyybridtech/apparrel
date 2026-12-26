@@ -107,7 +107,16 @@ function evaluatePassword(pw: string) {
 export function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isAuthenticated, login, register, lastWelcomeNotice, clearWelcomeNotice } = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    login,
+    register,
+    lastWelcomeNotice,
+    clearWelcomeNotice,
+    lastAuthError,
+    clearAuthError,
+  } = useAuth();
 
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [registerStep, setRegisterStep] = useState<1 | 2>(1);
@@ -172,6 +181,7 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
 
   const switchMode = (next: "login" | "register") => {
     setFormError(null);
+    clearAuthError();
     setRegisterStep(1);
     setMode(next);
     navigate(next === "login" ? "/signin" : "/signup", { replace: true });
@@ -180,6 +190,7 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    clearAuthError();
 
     if (!identifier.trim()) {
       setFormError("Please enter your username or email address.");
@@ -194,7 +205,7 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
     try {
       const ok = await login(identifier.trim(), loginPassword);
       if (!ok) {
-        setFormError("We couldn't verify those credentials. Please check and try again.");
+        setFormError(null);
       }
     } finally {
       setSubmitting(false);
@@ -232,6 +243,7 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const handleRegisterSubmit = async (e: React.FormEvent, skipAddress = false) => {
     e.preventDefault();
     setFormError(null);
+    clearAuthError();
     setSubmitting(true);
 
     const fullName = `${firstName.trim()} ${otherName.trim()}`.trim();
@@ -249,8 +261,6 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
       });
       if (ok) {
         setJustRegistered(true);
-      } else {
-        setFormError("Unable to create your account. Please review your details and try again.");
       }
     } finally {
       setSubmitting(false);
@@ -476,13 +486,13 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
           </div>
 
           {/* Error Banner */}
-          {formError && (
+          {(formError || lastAuthError) && (
             <div
               role="alert"
               className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{formError}</span>
+              <span>{formError || lastAuthError}</span>
             </div>
           )}
 

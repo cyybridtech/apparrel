@@ -251,6 +251,62 @@ function publicUser(user: UserRow, seller?: { storeName: string; status: string 
   };
 }
 
+let authSchemaReadyPromise: Promise<void> | null = null;
+
+async function ensureAuthSchema(db: DatabaseClient): Promise<void> {
+  if (!authSchemaReadyPromise) {
+    authSchemaReadyPromise = (async () => {
+      await db.execute(`
+        CREATE TABLE IF NOT EXISTS users (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          email VARCHAR(255) NOT NULL UNIQUE,
+          phone VARCHAR(50) NOT NULL DEFAULT '',
+          password_hash VARCHAR(255) NOT NULL,
+          role VARCHAR(50) NOT NULL DEFAULT 'customer',
+          seller_id INT NULL,
+          address VARCHAR(255) NULL,
+          city VARCHAR(100) NULL DEFAULT 'Accra',
+          region VARCHAR(100) NULL DEFAULT 'Greater Accra',
+          postal_code VARCHAR(50) NULL,
+          avatar TEXT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+      `);
+      await db.execute(`
+        CREATE TABLE IF NOT EXISTS sellers (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          organization_id INT NULL,
+          member_number INT NOT NULL DEFAULT 1,
+          name VARCHAR(255) NOT NULL,
+          email VARCHAR(255) NOT NULL UNIQUE,
+          phone VARCHAR(50) NOT NULL DEFAULT '+233 24 000 0000',
+          store_name VARCHAR(255) NOT NULL,
+          store_slug VARCHAR(100) NOT NULL UNIQUE,
+          category_specialty VARCHAR(100) NOT NULL DEFAULT 'General',
+          member_role VARCHAR(255) NOT NULL DEFAULT 'Seller',
+          paystack_subaccount VARCHAR(100) NOT NULL DEFAULT '',
+          commission_rate DOUBLE NOT NULL DEFAULT 0.05,
+          payout_bank VARCHAR(100) NOT NULL DEFAULT 'MTN Mobile Money',
+          payout_account VARCHAR(100) NOT NULL DEFAULT '',
+          balance_cents INT NOT NULL DEFAULT 0,
+          total_paid_cents INT NOT NULL DEFAULT 0,
+          status VARCHAR(50) NOT NULL DEFAULT 'active',
+          avatar TEXT NULL,
+          bio TEXT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+      `);
+    })().catch((err) => {
+      authSchemaReadyPromise = null;
+      throw err;
+    });
+  }
+  await authSchemaReadyPromise;
+}
+
 async function ensureBootstrapAdmin(db: DatabaseClient, env: Env): Promise<void> {
   const configuredEmail = normalizedText(env.ADMIN_BOOTSTRAP_EMAIL, 255).toLowerCase();
   const configuredPassword = env.ADMIN_BOOTSTRAP_PASSWORD;
@@ -342,6 +398,7 @@ export function createAuthHandler(db: DatabaseClient | null, env: Env = process.
 
     try {
       const secret = getSessionSecret(env);
+      await ensureAuthSchema(db);
       await ensureBootstrapAdmin(db, env);
       const body = record(req.body);
 

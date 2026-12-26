@@ -44,6 +44,8 @@ interface AuthContextType {
   }) => Promise<boolean>;
   lastWelcomeNotice: WelcomeNotifications | null;
   clearWelcomeNotice: () => void;
+  lastAuthError: string | null;
+  clearAuthError: () => void;
   logout: () => void;
   updateProfile: (data: Partial<UserProfile>) => void;
   addAddress: (address: Omit<UserAddress, "id">) => void;
@@ -68,10 +70,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "register">("login");
   const [lastWelcomeNotice, setLastWelcomeNotice] = useState<WelcomeNotifications | null>(null);
+  const [lastAuthError, setLastAuthError] = useState<string | null>(null);
   const navigate = useNavigate();
   const { success, info, error } = useToast();
 
   const clearWelcomeNotice = () => setLastWelcomeNotice(null);
+  const clearAuthError = () => setLastAuthError(null);
 
   useEffect(() => {
     if (user) {
@@ -106,13 +110,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const closeAuthModal = () => setIsAuthModalOpen(false);
 
   const login = async (identifier: string, pass: string): Promise<boolean> => {
+    setLastAuthError(null);
     const cleanId = identifier.trim();
     if (!cleanId || cleanId.length < 2) {
-      error("Credentials Required", "Please enter your email or username.");
+      const msg = "Please enter your email or username.";
+      setLastAuthError(msg);
+      error("Credentials Required", msg);
       return false;
     }
     if (!pass) {
-      error("Password Required", "Please enter your password.");
+      const msg = "Please enter your password.";
+      setLastAuthError(msg);
+      error("Password Required", msg);
       return false;
     }
 
@@ -124,9 +133,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         closeAuthModal();
         return true;
       }
+      const msg = "Invalid credentials. Please try again.";
+      setLastAuthError(msg);
       return false;
     } catch (err: any) {
-      error("Login Failed", err.message || "Invalid credentials. Please try again.");
+      const msg = err.message || "Invalid credentials. Please try again.";
+      setLastAuthError(msg);
+      error("Login Failed", msg);
       return false;
     }
   };
@@ -142,24 +155,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     city?: string;
     region?: string;
   }): Promise<boolean> => {
+    setLastAuthError(null);
     const fullName = (data.firstName || data.otherName ? `${data.firstName || ""} ${data.otherName || ""}` : data.name).trim();
     const cleanEmail = (data.email || "").trim();
     const cleanPhone = (data.phone || "").trim();
 
     if (fullName.length < 2) {
-      error("Missing Name", "Please enter your first name.");
+      const msg = "Please enter your first name.";
+      setLastAuthError(msg);
+      error("Missing Name", msg);
       return false;
     }
     if (cleanPhone.replace(/\D/g, "").length < 7) {
-      error("Invalid Phone", "Please provide a valid phone number for SMS notifications.");
+      const msg = "Please provide a valid phone number for SMS notifications.";
+      setLastAuthError(msg);
+      error("Invalid Phone", msg);
       return false;
     }
     if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      error("Invalid Email", "Please enter a valid email address or leave it blank.");
+      const msg = "Please enter a valid email address or leave it blank.";
+      setLastAuthError(msg);
+      error("Invalid Email", msg);
       return false;
     }
     if (!data.password || data.password.length < 12) {
-      error("Weak Password", "Password must be at least 12 characters.");
+      const msg = "Password must be at least 12 characters.";
+      setLastAuthError(msg);
+      error("Weak Password", msg);
       return false;
     }
 
@@ -177,9 +199,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         closeAuthModal();
         return true;
       }
+      const msg = "Failed to create account. Please try again.";
+      setLastAuthError(msg);
       return false;
     } catch (err: any) {
-      error("Registration Error", err.message || "Failed to create account.");
+      const msg = err.message || "Failed to create account.";
+      setLastAuthError(msg);
+      error("Registration Error", msg);
       return false;
     }
   };
@@ -263,6 +289,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         addRewardPoints,
         lastWelcomeNotice,
         clearWelcomeNotice,
+        lastAuthError,
+        clearAuthError,
       }}
     >
       {children}
