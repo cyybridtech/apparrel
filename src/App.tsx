@@ -39,19 +39,23 @@ function ScrollToTop() {
 }
 
 const AUTH_PATHS = ["/signin", "/login", "/signup", "/register"];
+const WORKSPACE_PATHS = ["/admin", "/secret-admin"];
 
 function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
-  const isAuthRoute = AUTH_PATHS.includes(location.pathname.toLowerCase());
+  const path = location.pathname.toLowerCase();
+  const isAuthRoute = AUTH_PATHS.includes(path);
+  const isWorkspaceRoute = WORKSPACE_PATHS.includes(path);
+  const hideChrome = isAuthRoute || isWorkspaceRoute;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#fafafa] text-slate-900 font-sans selection:bg-slate-900 selection:text-white">
       {/* Top Announcement & Currency Bar */}
-      {!isAuthRoute && <AnnouncementBar />}
+      {!hideChrome && <AnnouncementBar />}
 
       {/* Main Minimal Luxury Atelier Navbar */}
-      {!isAuthRoute && <Navbar onOpenSearch={() => setSearchOpen(true)} />}
+      {!hideChrome && <Navbar onOpenSearch={() => setSearchOpen(true)} />}
 
       {/* Dynamic Page Content */}
       <main className="flex-1">
@@ -78,7 +82,7 @@ function AppShell() {
       </main>
 
       {/* Modern Luxury Atelier Footer */}
-      {!isAuthRoute && <Footer />}
+      {!hideChrome && <Footer />}
 
       {/* Global Modals & Drawers */}
       <SearchOverlay
