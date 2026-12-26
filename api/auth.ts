@@ -51,6 +51,62 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const allowedRoles = new Set(["admin", "seller", "customer"]);
 const sessionLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 
+function toUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s._-]/g, "")
+    .replace(/[\s_]+/g, ".")
+    .replace(/\.+/g, ".")
+    .replace(/^\.+|\.+$/g, "")
+    .slice(0, 64);
+}
+
+function normalizePhone(raw: string): string {
+  return raw.replace(/[^\d+]/g, "").trim();
+}
+
+function isPlaceholderEmail(email: string): boolean {
+  return email.toLowerCase().endsWith("@phone.cyybrid.local");
+}
+
+function queueWelcomeNotifications(params: {
+  name: string;
+  username: string;
+  phone: string;
+  email: string;
+  welcomeCode: string;
+}) {
+  const message = `Welcome to CYYBRID, ${params.name}! Your username is ${params.username}. Verification code: ${params.welcomeCode}`;
+  // Ready to plug in SMS provider (Hubtel / Arkesel / Termii / Twilio) using env vars.
+  const smsNotification = {
+    channel: "sms" as const,
+    status: "queued" as const,
+    to: params.phone,
+    message,
+  };
+  const emailNotification = params.email
+    ? {
+        channel: "email" as const,
+        status: "queued" as const,
+        to: params.email,
+        subject: "Welcome to CYYBRID",
+        message,
+      }
+    : null;
+  console.info("[auth:welcome-notification]", {
+    username: params.username,
+    smsTo: params.phone,
+    emailTo: params.email || null,
+    smsStatus: smsNotification.status,
+  });
+  return {
+    welcomeCode: params.welcomeCode,
+    sms: smsNotification,
+    email: emailNotification,
+  };
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -127,6 +183,34 @@ async function findUserByEmail(db: DatabaseClient, email: string): Promise<UserR
   return rows[0] || null;
 }
 
+async function findUserByUsername(db: DatabaseClient, username: string): Promise<UserRow | null> {
+  const normalized = toUsername(username);
+  if (!normalized) return null;
+  // Match users whose name converts cleanly to this username form, or email local-part matches
+  const rows = await queryRows<UserRow>(db, `
+    SELECT id, name, email, phone, password_hash AS passwordHash,
+           role, seller_id AS sellerId, address, city, region
+    FROM users
+    WHERE LOWER(REPLACE(TRIM(name), ' ', '.')) = ?
+       OR LOWER(SUBSTRING_INDEX(email, '@', 1)) = ?
+    LIMIT 1
+  `, [normalized, normalized]);
+  return rows[0] || null;
+}
+
+async function findUserByPhone(db: DatabaseClient, phone: string): Promise<UserRow | null> {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 7) return null;
+  const rows = await queryRows<UserRow>(db, `
+    SELECT id, name, email, phone, password_hash AS passwordHash,
+           role, seller_id AS sellerId, address, city, region
+    FROM users
+    WHERE REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', '') = ?
+    LIMIT 1
+  `, [digits]);
+  return rows[0] || null;
+}
+
 async function findUserById(db: DatabaseClient, userId: number): Promise<UserRow | null> {
   const rows = await queryRows<UserRow>(db, `
     SELECT id, name, email, phone, password_hash AS passwordHash,
@@ -150,10 +234,12 @@ async function sellerProfile(db: DatabaseClient, user: UserRow): Promise<{ store
 }
 
 function publicUser(user: UserRow, seller?: { storeName: string; status: string }) {
+  const displayEmail = isPlaceholderEmail(user.email) ? "" : user.email;
   return {
     id: Number(user.id),
+    username: toUsername(user.name) || (displayEmail ? displayEmail.split("@")[0] : `user.${user.id}`),
     name: user.name,
-    email: user.email,
+    email: displayEmail,
     phone: user.phone,
     role: user.role as SessionPayload["role"],
     sellerId: user.sellerId == null ? undefined : Number(user.sellerId),
@@ -260,23 +346,28 @@ export function createAuthHandler(db: DatabaseClient | null, env: Env = process.
       const body = record(req.body);
 
       if (route === "login") {
-        const rawIdentifier = normalizedText(body.email || body.username || body.identifier, 255).toLowerCase();
+        const rawIdentifier = normalizedText(body.identifier || body.email || body.username, 255).toLowerCase();
         const bootstrapEmail = normalizedText(env.ADMIN_BOOTSTRAP_EMAIL, 255).toLowerCase();
+        const password = typeof body.password === "string" ? body.password : "";
+        if (rawIdentifier.length < 2 || password.length < 1 || password.length > 1024) {
+          throw new AuthError(400, "Enter a valid email or username and password.");
+        }
+
+        let user: UserRow | null = null;
         if (rawIdentifier === "admin" && bootstrapEmail) {
           const bootstrapUser = await findUserByEmail(db, bootstrapEmail);
           if (bootstrapUser && bootstrapUser.role !== "admin") {
             throw new AuthError(409, "The configured administrator email is already registered to a non-administrator account.");
           }
-        }
-        const email = rawIdentifier === "admin" && bootstrapEmail ? bootstrapEmail : rawIdentifier;
-        const password = typeof body.password === "string" ? body.password : "";
-        if (!emailPattern.test(email) || password.length < 1 || password.length > 1024) {
-          throw new AuthError(400, "Enter a valid email address and password.");
+          user = bootstrapUser;
+        } else if (emailPattern.test(rawIdentifier)) {
+          user = await findUserByEmail(db, rawIdentifier);
+        } else {
+          user = await findUserByUsername(db, rawIdentifier);
         }
 
-        const user = await findUserByEmail(db, email);
         if (!user || !verifyPassword(password, user.passwordHash)) {
-          throw new AuthError(401, "Invalid email or password. Please check your credentials.");
+          throw new AuthError(401, "Invalid email, username, or password. Please check your credentials.");
         }
         if (!allowedRoles.has(user.role)) {
           throw new AuthError(403, "This account does not have a supported access role.");
@@ -292,38 +383,61 @@ export function createAuthHandler(db: DatabaseClient | null, env: Env = process.
           role: safeUser.role,
           sellerId: safeUser.sellerId,
           name: safeUser.name,
-          email: safeUser.email,
+          email: user.email,
         }, secret);
         return res.status(200).json({ success: true, token, user: safeUser, seller });
       }
 
       if (route === "register") {
-        const name = normalizedText(body.name, 255);
-        const email = normalizedText(body.email, 255).toLowerCase();
-        const phone = normalizedText(body.phone, 50);
+        const firstName = normalizedText(body.firstName, 120);
+        const otherName = normalizedText(body.otherName, 130);
+        const fallbackFullName = normalizedText(body.name, 255);
+        const name = (firstName || otherName ? `${firstName} ${otherName}` : fallbackFullName).trim();
+        const rawEmail = normalizedText(body.email, 255).toLowerCase();
+        const phone = normalizePhone(normalizedText(body.phone, 50));
         const password = typeof body.password === "string" ? body.password : "";
         const address = normalizedText(body.address, 255);
         const city = normalizedText(body.city, 100) || "Accra";
         const region = normalizedText(body.region, 100) || "Greater Accra";
 
-        if (name.length < 2) throw new AuthError(400, "Please enter your full name.");
-        if (!emailPattern.test(email)) throw new AuthError(400, "Please enter a valid email address.");
-        if (phone.length < 7) throw new AuthError(400, "Please enter a valid phone number.");
-        if (password.length < 12 || password.length > 1024) throw new AuthError(400, "Password must be at least 12 characters long.");
+        if (firstName.length < 2 && fallbackFullName.length < 2) {
+          throw new AuthError(400, "Please enter your first name.");
+        }
+        if (rawEmail && !emailPattern.test(rawEmail)) {
+          throw new AuthError(400, "Please enter a valid email address or leave it blank.");
+        }
+        if (phone.replace(/\D/g, "").length < 7) {
+          throw new AuthError(400, "Please enter a valid phone number.");
+        }
+        if (password.length < 12 || password.length > 1024) {
+          throw new AuthError(400, "Password must be at least 12 characters long.");
+        }
 
-        const existing = await findUserByEmail(db, email);
-        if (existing) throw new AuthError(409, "An account with this email already exists. Please sign in.");
+        const existingPhone = await findUserByPhone(db, phone);
+        if (existingPhone) {
+          throw new AuthError(409, "An account with this phone number already exists. Please sign in.");
+        }
+        if (rawEmail) {
+          const existingEmail = await findUserByEmail(db, rawEmail);
+          if (existingEmail) {
+            throw new AuthError(409, "An account with this email already exists. Please sign in.");
+          }
+        }
+
+        const username = toUsername(name) || `user.${Date.now().toString(36)}`;
+        const storedEmail = rawEmail || `${username}.${crypto.randomBytes(3).toString("hex")}@phone.cyybrid.local`;
+        const welcomeCode = String(crypto.randomInt(100000, 999999));
 
         let insertResult: QueryResult;
         try {
           const [result] = await db.execute(`
             INSERT INTO users (name, email, phone, password_hash, role, address, city, region)
             VALUES (?, ?, ?, ?, 'customer', ?, ?, ?)
-          `, [name, email, phone, passwordHash(password), address, city, region]);
+          `, [name, storedEmail, phone, passwordHash(password), address, city, region]);
           insertResult = result as QueryResult;
         } catch (error) {
           if ((error as { code?: string })?.code === "ER_DUP_ENTRY") {
-            throw new AuthError(409, "An account with this email already exists. Please sign in.");
+            throw new AuthError(409, "An account with these details already exists. Please sign in.");
           }
           throw error;
         }
@@ -332,8 +446,15 @@ export function createAuthHandler(db: DatabaseClient | null, env: Env = process.
         const user = await findUserById(db, userId);
         if (!user) throw new AuthError(503, "Your account was created, but the session could not be started. Please sign in.");
         const safeUser = publicUser(user);
-        const token = createSessionToken({ userId: safeUser.id, role: safeUser.role, name: safeUser.name, email: safeUser.email }, secret);
-        return res.status(201).json({ success: true, token, user: safeUser });
+        const notifications = queueWelcomeNotifications({
+          name: safeUser.name,
+          username: safeUser.username,
+          phone: safeUser.phone,
+          email: rawEmail,
+          welcomeCode,
+        });
+        const token = createSessionToken({ userId: safeUser.id, role: safeUser.role, name: safeUser.name, email: user.email }, secret);
+        return res.status(201).json({ success: true, token, user: safeUser, notifications });
       }
 
       if (route === "me") {

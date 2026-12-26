@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "./ToastContext";
-import { authLogin, authRegister, fetchCurrentUser, User } from "../lib/api";
+import { authLogin, authRegister, fetchCurrentUser, User, WelcomeNotifications } from "../lib/api";
 
 export interface UserAddress {
   id: string;
@@ -32,14 +32,18 @@ interface AuthContextType {
   authModalMode: "login" | "register";
   login: (email: string, pass: string) => Promise<boolean>;
   register: (data: {
+    firstName?: string;
+    otherName?: string;
     name: string;
-    email: string;
+    email?: string;
     phone: string;
     password: string;
     address?: string;
     city?: string;
     region?: string;
   }) => Promise<boolean>;
+  lastWelcomeNotice: WelcomeNotifications | null;
+  clearWelcomeNotice: () => void;
   logout: () => void;
   updateProfile: (data: Partial<UserProfile>) => void;
   addAddress: (address: Omit<UserAddress, "id">) => void;
@@ -63,8 +67,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "register">("login");
+  const [lastWelcomeNotice, setLastWelcomeNotice] = useState<WelcomeNotifications | null>(null);
   const navigate = useNavigate();
   const { success, info, error } = useToast();
+
+  const clearWelcomeNotice = () => setLastWelcomeNotice(null);
 
   useEffect(() => {
     if (user) {
@@ -98,9 +105,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const closeAuthModal = () => setIsAuthModalOpen(false);
 
-  const login = async (email: string, pass: string): Promise<boolean> => {
-    if (!email || email.trim().length < 3 || !email.includes("@")) {
-      error("Email Required", "Please enter your email address.");
+  const login = async (identifier: string, pass: string): Promise<boolean> => {
+    const cleanId = identifier.trim();
+    if (!cleanId || cleanId.length < 2) {
+      error("Credentials Required", "Please enter your email or username.");
       return false;
     }
     if (!pass) {
@@ -109,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const res = await authLogin(email.trim(), pass);
+      const res = await authLogin(cleanId, pass);
       if (res.success && res.user) {
         setUser(res.user);
         success("Signed In", `Welcome back, ${res.user.name}.`);
@@ -124,24 +132,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const register = async (data: {
+    firstName?: string;
+    otherName?: string;
     name: string;
-    email: string;
+    email?: string;
     phone: string;
     password: string;
     address?: string;
     city?: string;
     region?: string;
   }): Promise<boolean> => {
-    if (!data.name || data.name.trim().length < 2) {
-      error("Missing Name", "Please provide your full name.");
+    const fullName = (data.firstName || data.otherName ? `${data.firstName || ""} ${data.otherName || ""}` : data.name).trim();
+    const cleanEmail = (data.email || "").trim();
+    const cleanPhone = (data.phone || "").trim();
+
+    if (fullName.length < 2) {
+      error("Missing Name", "Please enter your first name.");
       return false;
     }
-    if (!data.email || !data.email.includes("@")) {
-      error("Invalid Email", "Please provide a valid email address.");
+    if (cleanPhone.replace(/\D/g, "").length < 7) {
+      error("Invalid Phone", "Please provide a valid phone number for SMS notifications.");
       return false;
     }
-    if (!data.phone || data.phone.trim().length < 7) {
-      error("Invalid Phone", "Please provide a valid phone number.");
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      error("Invalid Email", "Please enter a valid email address or leave it blank.");
       return false;
     }
     if (!data.password || data.password.length < 12) {
@@ -150,10 +164,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const res = await authRegister(data);
+      const res = await authRegister({
+        ...data,
+        name: fullName,
+        email: cleanEmail || undefined,
+        phone: cleanPhone,
+      });
       if (res.success && res.user) {
         setUser(res.user);
-        success("Account Created", `Welcome to Cyybrid Marketplace, ${res.user.name}!`);
+        setLastWelcomeNotice(res.notifications || null);
+        success("Account Created", `Welcome to CYYBRID, ${res.user.name}!`);
         closeAuthModal();
         return true;
       }
@@ -241,6 +261,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         removeAddress,
         setDefaultAddress,
         addRewardPoints,
+        lastWelcomeNotice,
+        clearWelcomeNotice,
       }}
     >
       {children}

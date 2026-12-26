@@ -64,6 +64,17 @@ const GHANA_REGIONS = [
   "Upper West",
 ];
 
+function toUsername(firstName: string, otherName: string): string {
+  return `${firstName} ${otherName}`
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s._-]/g, "")
+    .replace(/[\s_]+/g, ".")
+    .replace(/\.+/g, ".")
+    .replace(/^\.+|\.+$/g, "")
+    .slice(0, 64);
+}
+
 function evaluatePassword(pw: string) {
   const checks = {
     length: pw.length >= 8,
@@ -96,11 +107,12 @@ function evaluatePassword(pw: string) {
 export function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isAuthenticated, login, register } = useAuth();
+  const { user, isAuthenticated, login, register, lastWelcomeNotice, clearWelcomeNotice } = useAuth();
 
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [registerStep, setRegisterStep] = useState<1 | 2>(1);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [justRegistered, setJustRegistered] = useState(false);
 
   // Login state
   const [identifier, setIdentifier] = useState("");
@@ -108,7 +120,8 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const [showLoginPw, setShowLoginPw] = useState(false);
 
   // Register state
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [otherName, setOtherName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [regPassword, setRegPassword] = useState("");
@@ -121,6 +134,8 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const previewUsername = useMemo(() => toUsername(firstName, otherName), [firstName, otherName]);
+
   // Sync mode when route changes between /signin and /signup
   useEffect(() => {
     setMode(initialMode);
@@ -128,9 +143,9 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
     setFormError(null);
   }, [initialMode]);
 
-  // Redirect already authenticated users based on their account role
+  // Redirect already authenticated users (pause briefly if user just registered so they see SMS/email welcome confirmation)
   useEffect(() => {
-    if (isAuthenticated && user) {
+    if (isAuthenticated && user && !justRegistered) {
       const from = (location.state as { from?: string } | null)?.from;
       const isPrivileged = user.role === "admin" || user.role === "seller";
       if (from && (from !== "/admin" || isPrivileged)) {
@@ -141,7 +156,7 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
         navigate("/account", { replace: true });
       }
     }
-  }, [isAuthenticated, user, navigate, location.state]);
+  }, [isAuthenticated, user, navigate, location.state, justRegistered]);
 
   // Subtle editorial slide rotation
   useEffect(() => {
@@ -190,16 +205,16 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
     e.preventDefault();
     setFormError(null);
 
-    if (name.trim().length < 2) {
-      setFormError("Please enter your full name.");
+    if (firstName.trim().length < 2) {
+      setFormError("Please enter your first name.");
       return;
     }
-    if (!email.includes("@")) {
-      setFormError("Please enter a valid email address.");
+    if (phone.replace(/\D/g, "").length < 7) {
+      setFormError("Please enter a valid phone number for SMS verification.");
       return;
     }
-    if (phone.trim().length < 7) {
-      setFormError("Please enter a valid phone number.");
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setFormError("Please enter a valid email address or leave it blank.");
       return;
     }
     if (regPassword.length < 12) {
@@ -219,22 +234,33 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
     setFormError(null);
     setSubmitting(true);
 
+    const fullName = `${firstName.trim()} ${otherName.trim()}`.trim();
     try {
       const ok = await register({
-        name: name.trim(),
-        email: email.trim(),
+        firstName: firstName.trim(),
+        otherName: otherName.trim() || undefined,
+        name: fullName,
+        email: email.trim() || undefined,
         phone: phone.trim(),
         password: regPassword,
         address: skipAddress ? undefined : address.trim() || undefined,
         city: skipAddress ? undefined : city.trim() || "Accra",
         region: skipAddress ? undefined : region,
       });
-      if (!ok) {
+      if (ok) {
+        setJustRegistered(true);
+      } else {
         setFormError("Unable to create your account. Please review your details and try again.");
       }
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleFinishWelcome = () => {
+    clearWelcomeNotice();
+    setJustRegistered(false);
+    navigate("/account", { replace: true });
   };
 
   return (
@@ -352,6 +378,59 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
 
         {/* Form Container */}
         <div className="w-full max-w-md mx-auto my-10 space-y-7">
+          {justRegistered && user ? (
+            <div className="space-y-6 animate-fadeIn">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
+                <CheckCircle2 className="w-7 h-7" />
+              </div>
+              <div className="space-y-2">
+                <h1 className="text-3xl font-black font-heading tracking-tight text-slate-950">
+                  Welcome, {firstName || user.name.split(" ")[0]}
+                </h1>
+                <p className="text-sm text-slate-500 leading-relaxed">
+                  Your account is ready. Use either your username or email to sign in anytime.
+                </p>
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs">
+                <div className="flex items-center justify-between border-b border-slate-200/80 pb-2.5">
+                  <span className="font-semibold text-slate-500">Your Username</span>
+                  <span className="font-mono font-bold text-slate-950">
+                    @{user.username || previewUsername}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="font-semibold text-slate-500">SMS Notification</span>
+                  <span className="text-right font-medium text-emerald-700">
+                    Queued for {user.phone}
+                    {lastWelcomeNotice?.welcomeCode ? (
+                      <span className="block font-mono text-[11px] text-slate-500">
+                        Welcome code ready for SMS gateway
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+                {user.email && (
+                  <div className="flex items-start justify-between gap-3 border-t border-slate-200/80 pt-2.5">
+                    <span className="font-semibold text-slate-500">Email Notification</span>
+                    <span className="text-right font-medium text-emerald-700">
+                      Queued for {user.email}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleFinishWelcome}
+                className="w-full btn-primary text-sm py-3.5 rounded-xl font-bold shadow-lg shadow-slate-950/10"
+              >
+                <span>Continue to My Account</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <>
           {/* Heading */}
           <div className="space-y-2">
             <h1 className="text-3xl font-black font-heading tracking-tight text-slate-950">
@@ -363,9 +442,9 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
             </h1>
             <p className="text-sm text-slate-500 leading-relaxed">
               {mode === "login"
-                ? "One sign-in for everyone. Your credentials automatically open your buyer account, seller store, or admin cockpit."
+                ? "Sign in with your email address or username to continue."
                 : registerStep === 1
-                ? "Create a buyer account for faster checkout, live courier tracking, and exclusive drop rewards."
+                ? "Your phone number is required for SMS welcome alerts. Email is optional."
                 : "Optional — add a default delivery address now for 1-click checkout later."}
             </p>
           </div>
@@ -423,7 +502,7 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="you@example.com or seller username"
+                    placeholder="you@example.com or username"
                     className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
                   />
                 </div>
@@ -469,27 +548,6 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
                 <span>{submitting ? "Signing in..." : "Sign In"}</span>
                 {!submitting && <ArrowRight className="w-4 h-4" />}
               </button>
-
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
-                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Automatic Role Detection</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-[11px]">
-                  <div className="rounded-xl bg-white border border-slate-200/80 px-2.5 py-2">
-                    <div className="font-bold text-slate-900">Buyer</div>
-                    <div className="text-slate-400">Orders &amp; wishlist</div>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/80 px-2.5 py-2">
-                    <div className="font-bold text-slate-900">Seller</div>
-                    <div className="text-slate-400">Seller center</div>
-                  </div>
-                  <div className="rounded-xl bg-white border border-slate-200/80 px-2.5 py-2">
-                    <div className="font-bold text-slate-900">Admin</div>
-                    <div className="text-slate-400">Full cockpit</div>
-                  </div>
-                </div>
-              </div>
             </form>
           ) : registerStep === 1 ? (
             /* ─── Sign Up Step 1: Identity & Security ─────────────── */
@@ -511,63 +569,93 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
                 </span>
               </div>
 
-              <div>
-                <label htmlFor="signup-name" className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Full Name
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="signup-first-name" className="block text-xs font-bold text-slate-700 mb-1.5">
+                    First Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="signup-first-name"
+                      type="text"
+                      autoComplete="given-name"
+                      required
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      placeholder="e.g. Kwame"
+                      className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="signup-other-name" className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Other Name(s)
+                  </label>
                   <input
-                    id="signup-name"
+                    id="signup-other-name"
                     type="text"
-                    autoComplete="name"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Kwame Mensah"
-                    className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
+                    autoComplete="family-name"
+                    value={otherName}
+                    onChange={(e) => setOtherName(e.target.value)}
+                    placeholder="e.g. Mensah"
+                    className="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="signup-email" className="block text-xs font-bold text-slate-700 mb-1.5">
+              {previewUsername && (
+                <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px]">
+                  <span className="text-slate-500 font-medium">Sign-in username</span>
+                  <span className="font-mono font-bold text-slate-900">@{previewUsername}</span>
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="signup-phone" className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Phone Number <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="signup-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+233 24 000 0000"
+                    className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Required — your welcome message and verification code will be sent by SMS.
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="signup-email" className="block text-xs font-bold text-slate-700">
                     Email Address
                   </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="signup-email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
-                    />
-                  </div>
+                  <span className="text-[11px] font-medium text-slate-400">Optional</span>
                 </div>
-
-                <div>
-                  <label htmlFor="signup-phone" className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Phone Number
-                  </label>
-                  <div className="relative">
-                    <Phone className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="signup-phone"
-                      type="tel"
-                      autoComplete="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+233 24 000 0000"
-                      className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
-                    />
-                  </div>
+                <div className="relative">
+                  <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="signup-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
+                  />
                 </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  If provided, your welcome message and code will also be sent to this email.
+                </p>
               </div>
 
               <div>
@@ -751,6 +839,8 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
                 </button>
               </div>
             </form>
+          )}
+            </>
           )}
         </div>
 

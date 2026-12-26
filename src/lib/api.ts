@@ -251,6 +251,23 @@ const FALLBACK_PRODUCTS: Product[] = INITIAL_PRODUCTS.map((p, idx) => {
 
 // ─── Unified Authentication ────────────────────────────────────
 
+export interface WelcomeNotifications {
+  welcomeCode: string;
+  sms: {
+    channel: "sms";
+    status: "queued" | "sent";
+    to: string;
+    message: string;
+  };
+  email: {
+    channel: "email";
+    status: "queued" | "sent";
+    to: string;
+    subject: string;
+    message: string;
+  } | null;
+}
+
 export async function authLogin(
   emailOrUsername: string,
   password: string
@@ -258,7 +275,12 @@ export async function authLogin(
   const res = await fetch(`${API_BASE}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: emailOrUsername, username: emailOrUsername, password }),
+    body: JSON.stringify({
+      identifier: emailOrUsername,
+      email: emailOrUsername,
+      username: emailOrUsername,
+      password,
+    }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Unable to sign in. Please check your credentials.");
@@ -291,14 +313,16 @@ export async function completeSecuritySetup(payload: {
 }
 
 export async function authRegister(payload: {
+  firstName?: string;
+  otherName?: string;
   name: string;
-  email: string;
+  email?: string;
   phone: string;
   password: string;
   address?: string;
   city?: string;
   region?: string;
-}): Promise<{ success: boolean; token: string; user: User }> {
+}): Promise<{ success: boolean; token: string; user: User; notifications?: WelcomeNotifications }> {
   const res = await fetch(`${API_BASE}/api/auth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
