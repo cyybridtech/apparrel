@@ -21,7 +21,6 @@ import { useCart } from "../../context/CartContext";
 import { useWishlist } from "../../context/WishlistContext";
 import { useCurrency } from "../../context/CurrencyContext";
 import { useAuth } from "../../context/AuthContext";
-import { SecretAdminModal } from "./SecretAdminModal";
 
 const NAV_LINKS = [
   { label: "Marketplace", path: "/shop" },
@@ -40,7 +39,6 @@ interface NavbarProps {
 
 export function Navbar({ onOpenSearch }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -63,7 +61,7 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "a") {
         e.preventDefault();
-        setAdminModalOpen(true);
+        navigate("/signin", { state: { from: "/admin" } });
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -280,12 +278,6 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
           </div>
         )}
       </header>
-
-      {/* Secret Passkey Modal */}
-      <SecretAdminModal
-        isOpen={adminModalOpen}
-        onClose={() => setAdminModalOpen(false)}
-      />
     </>
   );
 }

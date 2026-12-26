@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import {
   Lock,
   Plus,
@@ -613,86 +613,18 @@ export function AdminPortalPage() {
     }
   };
 
-  // ─── LOGIN SCREEN ───────────────────────────────────────────────
-  if (!isAuthenticated) {
+  // ─── UNIFIED SIGN-IN REDIRECT (NO DUPLICATE LOGIN SCREEN) ─────────
+  if (!sessionVerified) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-8 space-y-6 relative z-10 animate-fadeIn">
-          {/* Header */}
-          <div className="text-center space-y-2">
-            <div className="w-14 h-14 bg-slate-950 text-white rounded-2xl flex items-center justify-center mx-auto shadow-md">
-              <Store className="w-7 h-7 text-emerald-400" />
-            </div>
-            <h2 className="text-2xl font-black font-heading text-slate-950">
-              Cyybrid Seller & Admin Portal
-            </h2>
-            <p className="text-xs text-slate-500">
-              Unified management system for Super Admins and authorized Team Sellers.
-            </p>
-          </div>
-
-          {/* Single Universal Login Form */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleLoginSubmit();
-            }}
-            className="space-y-4 pt-2"
-          >
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Admin or staff email address</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="you@company.com"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 pl-10 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  value={loginPass}
-                  onChange={(e) => setLoginPass(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 pl-10 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
-                />
-              </div>
-              {loginError && (
-                <p className="text-xs text-rose-600 font-medium mt-2 flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4" />
-                  {loginError}
-                </p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={loginLoading}
-              className="w-full btn-primary py-3.5 flex items-center justify-center gap-2 text-xs font-bold"
-            >
-              {loginLoading ? "Authenticating..." : "Sign In to Management Portal"}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-
-          <div className="text-center pt-2">
-            <Link to="/" className="text-xs text-slate-500 hover:text-slate-950 font-semibold underline">
-              ← Return to Storefront
-            </Link>
-          </div>
-        </div>
+      <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3 text-slate-500">
+        <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-slate-950 animate-spin" />
+        <span className="text-xs font-semibold">Verifying your workspace access...</span>
       </div>
     );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/signin" state={{ from: "/admin" }} replace />;
   }
 
   // ─── FIRST-TIME SECURITY SETUP SCREEN (FOR ONBOARDING TEAM MEMBERS) ───

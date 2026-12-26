@@ -1,13 +1,11 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Lock, Store } from "lucide-react";
-import { SecretAdminModal } from "./SecretAdminModal";
 import { useToast } from "../../context/ToastContext";
 
 export function Footer() {
   const [email, setEmail] = useState("");
   const [subscribed, setSubscribed] = useState(false);
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const { success } = useToast();
 
   const handleSubscribe = (e: React.FormEvent) => {
@@ -128,24 +126,19 @@ export function Footer() {
                 Support
               </Link>
               <span>•</span>
-              <button
-                onClick={() => setAdminModalOpen(true)}
+              <Link
+                to="/signin"
+                state={{ from: "/admin" }}
                 className="text-slate-300 hover:text-slate-600 transition-colors flex items-center gap-1"
-                title="Super Admin Passkey"
+                title="Sign In"
               >
                 <Lock className="w-3 h-3" />
                 <span>Console</span>
-              </button>
+              </Link>
             </div>
           </div>
         </div>
       </footer>
-
-      {/* Secret Passkey Modal */}
-      <SecretAdminModal
-        isOpen={adminModalOpen}
-        onClose={() => setAdminModalOpen(false)}
-      />
     </>
   );
 }

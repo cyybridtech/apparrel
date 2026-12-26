@@ -5,7 +5,6 @@ import { WishlistProvider } from "./context/WishlistContext";
 import { CartProvider } from "./context/CartContext";
 import { CurrencyProvider } from "./context/CurrencyContext";
 import { AuthProvider } from "./context/AuthContext";
-import { AuthModal } from "./components/auth/AuthModal";
 
 import { AnnouncementBar } from "./components/layout/AnnouncementBar";
 import { Navbar } from "./components/layout/Navbar";
@@ -88,7 +87,6 @@ function AppShell() {
       />
       <CartDrawer />
       <CheckoutModal />
-      <AuthModal />
     </div>
   );
 }

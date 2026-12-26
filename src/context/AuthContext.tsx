@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { useToast } from "./ToastContext";
 import { authLogin, authRegister, fetchCurrentUser, User } from "../lib/api";
 
@@ -62,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "register">("login");
+  const navigate = useNavigate();
   const { success, info, error } = useToast();
 
   useEffect(() => {
@@ -90,7 +92,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const openAuthModal = (mode: "login" | "register" = "login") => {
     setAuthModalMode(mode);
-    setIsAuthModalOpen(true);
+    setIsAuthModalOpen(false);
+    navigate(mode === "register" ? "/signup" : "/signin");
   };
 
   const closeAuthModal = () => setIsAuthModalOpen(false);

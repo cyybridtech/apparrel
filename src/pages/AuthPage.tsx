@@ -128,13 +128,14 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
     setFormError(null);
   }, [initialMode]);
 
-  // Redirect already authenticated users
+  // Redirect already authenticated users based on their account role
   useEffect(() => {
     if (isAuthenticated && user) {
       const from = (location.state as { from?: string } | null)?.from;
-      if (from) {
+      const isPrivileged = user.role === "admin" || user.role === "seller";
+      if (from && (from !== "/admin" || isPrivileged)) {
         navigate(from, { replace: true });
-      } else if (user.role === "admin" || user.role === "seller") {
+      } else if (isPrivileged) {
         navigate("/admin", { replace: true });
       } else {
         navigate("/account", { replace: true });
@@ -362,9 +363,9 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
             </h1>
             <p className="text-sm text-slate-500 leading-relaxed">
               {mode === "login"
-                ? "Sign in with your email or username to manage orders, saved addresses, or your seller cockpit."
+                ? "One sign-in for everyone. Your credentials automatically open your buyer account, seller store, or admin cockpit."
                 : registerStep === 1
-                ? "Join Cyybrid for faster checkout, live courier tracking, and exclusive drop rewards."
+                ? "Create a buyer account for faster checkout, live courier tracking, and exclusive drop rewards."
                 : "Optional — add a default delivery address now for 1-click checkout later."}
             </p>
           </div>
@@ -469,11 +470,25 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
                 {!submitting && <ArrowRight className="w-4 h-4" />}
               </button>
 
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-start gap-3">
-                <Store className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  <strong className="text-slate-900">Founding Seller or Admin?</strong> Sign in right here — you&apos;ll be routed straight to your Seller Center cockpit.
-                </p>
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Automatic Role Detection</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-[11px]">
+                  <div className="rounded-xl bg-white border border-slate-200/80 px-2.5 py-2">
+                    <div className="font-bold text-slate-900">Buyer</div>
+                    <div className="text-slate-400">Orders &amp; wishlist</div>
+                  </div>
+                  <div className="rounded-xl bg-white border border-slate-200/80 px-2.5 py-2">
+                    <div className="font-bold text-slate-900">Seller</div>
+                    <div className="text-slate-400">Seller center</div>
+                  </div>
+                  <div className="rounded-xl bg-white border border-slate-200/80 px-2.5 py-2">
+                    <div className="font-bold text-slate-900">Admin</div>
+                    <div className="text-slate-400">Full cockpit</div>
+                  </div>
+                </div>
               </div>
             </form>
           ) : registerStep === 1 ? (
