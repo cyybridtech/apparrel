@@ -6,16 +6,10 @@ import {
   Search,
   Menu,
   X,
-  Lock,
   User,
-  Crown,
-  Sparkles,
-  BookOpen,
-  Calendar,
-  Layers,
-  ChevronDown,
-  Store,
-  ShieldCheck,
+  ChevronRight,
+  LogOut,
+  Package,
 } from "lucide-react";
 import { useCart } from "../../context/CartContext";
 import { useWishlist } from "../../context/WishlistContext";
@@ -23,14 +17,13 @@ import { useCurrency } from "../../context/CurrencyContext";
 import { useAuth } from "../../context/AuthContext";
 
 const NAV_LINKS = [
-  { label: "Marketplace", path: "/shop" },
+  { label: "Shop All", path: "/shop" },
   { label: "Footwear", path: "/shop?category=sneakers" },
   { label: "Watches", path: "/shop?category=watches" },
   { label: "Apparel", path: "/shop?category=tops" },
-  { label: "Tech & Audio", path: "/shop?category=tech" },
-  { label: "Leather & Bags", path: "/shop?category=bags" },
-  { label: "Drops Calendar", path: "/drops", badge: "Live" },
-  { label: "Editorial", path: "/editorial" },
+  { label: "Tech", path: "/shop?category=tech" },
+  { label: "Bags", path: "/shop?category=bags" },
+  { label: "Drops", path: "/drops", badge: "Live" },
 ];
 
 interface NavbarProps {
@@ -46,17 +39,22 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
   const { openCart, totalItemsCount, subtotalCents } = useCart();
   const { totalWishlistCount } = useWishlist();
   const { formatPrice } = useCurrency();
-  const { user, openAuthModal, logout } = useAuth();
+  const { user, logout } = useAuth();
 
   useEffect(() => {
     const handleScroll = () => {
-      setScrolled(window.scrollY > 20);
+      setScrolled(window.scrollY > 16);
     };
-    window.addEventListener("scroll", handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  // Shortcut Ctrl+Shift+A for secret admin / seller portal
+  // Close mobile menu on route change
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname, location.search]);
+
+  // Keyboard shortcut Ctrl+Shift+A for admin/seller sign-in
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "a") {
@@ -66,7 +64,7 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [navigate]);
 
   const isActive = (path: string) => {
     if (path === "/shop" && location.pathname === "/shop" && !location.search) return true;
@@ -74,206 +72,213 @@ export function Navbar({ onOpenSearch }: NavbarProps) {
   };
 
   return (
-    <>
-      <header
-        className={`sticky top-0 z-40 border-b transition-all duration-300 ${
-          scrolled
-            ? "bg-black/95 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.35)] border-neutral-800"
-            : "bg-black border-neutral-900"
-        }`}
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 sm:h-20">
-            {/* Mobile menu trigger */}
-            <div className="flex items-center lg:hidden">
-              <button
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="p-2 -ml-2 text-neutral-300 hover:text-white rounded-md"
-                aria-label="Toggle Navigation"
-              >
-                {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-              </button>
-            </div>
+    <header
+      className={`sticky top-0 z-40 border-b transition-all duration-300 ${
+        scrolled
+          ? "border-neutral-800 bg-black/95 shadow-[0_8px_30px_rgba(0,0,0,0.4)] backdrop-blur-xl"
+          : "border-neutral-900 bg-black"
+      }`}
+    >
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="flex h-16 items-center justify-between gap-4 sm:h-[72px]">
+          {/* Left: Mobile trigger + Wordmark */}
+          <div className="flex items-center gap-3 lg:gap-8">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              className="-ml-2 grid h-10 w-10 place-items-center rounded-md text-neutral-300 transition-colors hover:bg-neutral-900 hover:text-white lg:hidden"
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
 
-            {/* Brand Logo */}
-            <div className="flex items-center gap-6">
-              <Link to="/" className="flex items-center gap-2.5 group">
-                <span className="font-heading font-black tracking-tight text-2xl sm:text-3xl text-white uppercase group-hover:opacity-85 transition-opacity">
-                  CYYBRID<span className="text-[#c8a24a]">.</span>
-                </span>
-              </Link>
+            <Link to="/" className="group flex shrink-0 items-center">
+              <span className="font-heading text-xl font-black uppercase tracking-[0.06em] text-white transition-opacity group-hover:opacity-85 sm:text-2xl">
+                CYYBRID<span className="text-[#c8a24a]">.</span>
+              </span>
+            </Link>
 
-              {/* Desktop Nav Links */}
-              <nav className="hidden lg:flex items-center gap-1 ml-2">
-                {NAV_LINKS.map((link) => {
-                  const active = isActive(link.path);
-                  return (
-                    <Link
-                      key={link.path}
-                      to={link.path}
-                      className={`relative px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.1em] rounded-md transition-all duration-150 flex items-center gap-1.5 ${
-                        active
-                          ? "bg-white text-black"
-                          : "text-neutral-300 hover:text-white hover:bg-neutral-900"
-                      }`}
-                    >
-                      {link.label}
-                      {link.badge && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#c8a24a] animate-pulse" />
-                      )}
-                    </Link>
-                  );
-                })}
-              </nav>
-            </div>
-
-            {/* Right Action Icons */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5">
-              {/* Search Trigger */}
-              <button
-                onClick={onOpenSearch}
-                className="p-2 text-neutral-300 hover:text-white hover:bg-neutral-900 rounded-md transition-colors"
-                title="Search marketplace (Press /)"
-                aria-label="Search"
-              >
-                <Search className="w-5 h-5" />
-              </button>
-
-              {/* Wishlist Icon */}
-              <Link
-                to="/wishlist"
-                className="relative p-2 text-neutral-300 hover:text-white hover:bg-neutral-900 rounded-md transition-colors"
-                title="Wishlist"
-                aria-label="Wishlist"
-              >
-                <Heart className="w-5 h-5" />
-                {totalWishlistCount > 0 && (
-                  <span className="absolute top-1 right-1 flex items-center justify-center min-w-[16px] h-[16px] px-1 text-[9px] font-mono font-bold text-black bg-[#e5c675] rounded-full">
-                    {totalWishlistCount}
-                  </span>
-                )}
-              </Link>
-
-              {/* Account / Auth Trigger */}
-              {user ? (
-                <div className="relative group">
-                  <button
-                    onClick={() => navigate("/account")}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-neutral-900 border border-neutral-800 hover:border-[#c8a24a] text-xs font-medium text-white transition-colors"
+            {/* Desktop Navigation Links */}
+            <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
+              {NAV_LINKS.map((link) => {
+                const active = isActive(link.path);
+                return (
+                  <Link
+                    key={link.path}
+                    to={link.path}
+                    className={`relative flex items-center gap-1.5 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] transition-colors ${
+                      active ? "text-white" : "text-neutral-400 hover:text-white"
+                    }`}
                   >
-                    <User className="w-3.5 h-3.5 text-[#e5c675]" />
-                    <span className="hidden md:inline font-bold">{user.name.split(" ")[0]}</span>
-                    <span className="text-[10px] font-mono bg-neutral-800 text-neutral-200 px-1.5 py-0.5 rounded capitalize">
-                      {user.role}
-                    </span>
-                  </button>
-                </div>
-              ) : (
-                <Link
-                  to="/signin"
-                  className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-neutral-200 hover:text-white border border-neutral-800 hover:border-neutral-600 rounded-md transition-colors"
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span>Sign In</span>
-                </Link>
+                    <span>{link.label}</span>
+                    {link.badge && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#c8a24a] animate-pulse" />
+                    )}
+                    {active && (
+                      <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[#e5c675]" />
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Right: Clean Minimal Utility Controls */}
+          <div className="flex items-center gap-1 sm:gap-2">
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              className="grid h-10 w-10 place-items-center rounded-md text-neutral-300 transition-colors hover:bg-neutral-900 hover:text-white"
+              title="Search products (Press /)"
+              aria-label="Search"
+            >
+              <Search className="h-[18px] w-[18px]" />
+            </button>
+
+            <Link
+              to="/wishlist"
+              className="relative grid h-10 w-10 place-items-center rounded-md text-neutral-300 transition-colors hover:bg-neutral-900 hover:text-white"
+              title="Saved items"
+              aria-label="Wishlist"
+            >
+              <Heart className="h-[18px] w-[18px]" />
+              {totalWishlistCount > 0 && (
+                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e5c675] px-1 font-mono text-[9px] font-bold text-black">
+                  {totalWishlistCount}
+                </span>
               )}
+            </Link>
 
-              {/* Seller / Admin Portal Direct Button */}
+            {user ? (
               <Link
-                to="/admin"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-neutral-900 border border-neutral-800 hover:border-[#c8a24a] text-white text-xs font-bold transition-colors"
-                title="Cyybrid Seller Center & Admin Cockpit"
+                to="/account"
+                className="hidden h-9 items-center gap-2 rounded-md border border-neutral-800 bg-neutral-900/90 px-3 text-xs font-semibold text-white transition-colors hover:border-[#c8a24a] sm:inline-flex"
               >
-                <Store className="w-3.5 h-3.5 text-[#e5c675]" />
-                <span className="hidden xl:inline">Seller Hub</span>
+                <User className="h-3.5 w-3.5 text-[#e5c675]" />
+                <span>{user.name.split(" ")[0]}</span>
               </Link>
-
-              {/* Shopping Bag Trigger */}
-              <button
-                onClick={openCart}
-                className="relative flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-white hover:bg-[#e5c675] text-black text-xs font-extrabold transition-colors active:scale-95"
-                aria-label="Shopping Cart"
+            ) : (
+              <Link
+                to="/signin"
+                className="hidden h-9 items-center gap-1.5 rounded-md border border-neutral-800 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-200 transition-colors hover:border-neutral-600 hover:text-white sm:inline-flex"
               >
-                <ShoppingBag className="w-4 h-4" />
-                <span className="font-mono">{totalItemsCount}</span>
-                {totalItemsCount > 0 && (
-                  <span className="hidden md:inline font-mono text-[11px] opacity-80 border-l border-black/20 pl-2">
-                    {formatPrice(subtotalCents)}
-                  </span>
-                )}
-              </button>
-            </div>
+                <User className="h-3.5 w-3.5" />
+                <span>Sign In</span>
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={openCart}
+              className="ml-1 inline-flex h-9 items-center gap-2 rounded-md bg-white px-3 text-xs font-extrabold text-black transition-colors hover:bg-[#e5c675] active:scale-95 sm:px-3.5"
+              aria-label="Shopping Bag"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              <span className="font-mono">{totalItemsCount}</span>
+              {totalItemsCount > 0 && (
+                <span className="hidden border-l border-black/20 pl-2 font-mono text-[11px] md:inline">
+                  {formatPrice(subtotalCents)}
+                </span>
+              )}
+            </button>
           </div>
         </div>
+      </div>
 
-        {/* Mobile Navigation Menu Drawer */}
-        {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-slate-200 bg-white/98 backdrop-blur-md px-4 pt-3 pb-6 space-y-3 animate-fadeIn">
-            <div className="grid grid-cols-2 gap-2">
-              {NAV_LINKS.map((link) => (
+      {/* Modern Obsidian Mobile Menu Drawer */}
+      {mobileMenuOpen && (
+        <div className="border-t border-neutral-800 bg-black/98 px-4 pb-6 pt-4 backdrop-blur-xl lg:hidden">
+          <nav className="divide-y divide-neutral-900" aria-label="Mobile navigation">
+            {NAV_LINKS.map((link) => {
+              const active = isActive(link.path);
+              return (
                 <Link
                   key={link.path}
                   to={link.path}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between ${
-                    isActive(link.path)
-                      ? "bg-slate-950 text-white"
-                      : "bg-slate-50 text-slate-800 hover:bg-slate-100"
+                  className={`flex items-center justify-between py-3.5 text-xs font-bold uppercase tracking-[0.14em] transition-colors ${
+                    active ? "text-[#e5c675]" : "text-neutral-200 hover:text-white"
                   }`}
                 >
-                  <span>{link.label}</span>
-                  {link.badge && (
-                    <span className="text-[9px] bg-emerald-500 text-white font-bold px-1.5 py-0.5 rounded-full">
-                      {link.badge}
-                    </span>
-                  )}
+                  <span className="flex items-center gap-2.5">
+                    {link.label}
+                    {link.badge && (
+                      <span className="rounded-sm bg-[#c8a24a] px-1.5 py-0.5 text-[9px] font-extrabold text-black">
+                        {link.badge}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-neutral-600" />
                 </Link>
-              ))}
-            </div>
+              );
+            })}
+          </nav>
 
-            <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
-              <Link
-                to="/admin"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-2"
-              >
-                <Store className="w-4 h-4 text-emerald-400" />
-                <span>Cyybrid Seller Center & Admin Cockpit</span>
-              </Link>
+          {/* Secondary Utility Links */}
+          <div className="mt-4 grid grid-cols-2 gap-2 border-t border-neutral-800 pt-4">
+            <Link
+              to="/track"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-center gap-2 rounded-md border border-neutral-800 bg-neutral-950 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-300 transition-colors hover:border-neutral-600 hover:text-white"
+            >
+              <Package className="h-3.5 w-3.5" />
+              <span>Track Order</span>
+            </Link>
+            <Link
+              to="/wishlist"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-center gap-2 rounded-md border border-neutral-800 bg-neutral-950 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-300 transition-colors hover:border-neutral-600 hover:text-white"
+            >
+              <Heart className="h-3.5 w-3.5" />
+              <span>Wishlist{totalWishlistCount > 0 ? ` (${totalWishlistCount})` : ""}</span>
+            </Link>
+          </div>
 
-              {user ? (
-                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="flex items-center gap-2">
-                    <User className="w-4 h-4 text-slate-700" />
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">{user.name}</div>
-                      <div className="text-[10px] text-slate-500">{user.email}</div>
+          {/* Account / Sign In Block */}
+          <div className="mt-3">
+            {user ? (
+              <div className="flex items-center justify-between rounded-md border border-neutral-800 bg-neutral-950 px-3.5 py-3">
+                <Link
+                  to="/account"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex min-w-0 items-center gap-2.5"
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-neutral-800 text-[#e5c675]">
+                    <User className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-white">{user.name}</div>
+                    <div className="truncate text-[10px] text-neutral-400">
+                      {user.email || user.phone}
                     </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      logout();
-                      setMobileMenuOpen(false);
-                    }}
-                    className="text-xs font-bold text-rose-600 hover:underline"
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <Link
-                  to="/signin"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full py-2.5 rounded-xl bg-slate-100 text-slate-900 text-xs font-bold flex items-center justify-center gap-2"
-                >
-                  <User className="w-4 h-4" />
-                  <span>Sign In / Register</span>
                 </Link>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-bold text-rose-400 hover:bg-neutral-900"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Out</span>
+                </button>
+              </div>
+            ) : (
+              <Link
+                to="/signin"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex w-full items-center justify-center gap-2 rounded-md bg-white py-3 text-xs font-extrabold uppercase tracking-[0.12em] text-black transition-colors hover:bg-[#e5c675]"
+              >
+                <User className="h-4 w-4" />
+                <span>Sign In / Register</span>
+              </Link>
+            )}
           </div>
-        )}
-      </header>
-    </>
+        </div>
+      )}
+    </header>
   );
 }
