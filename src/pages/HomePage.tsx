@@ -15,7 +15,6 @@ import {
 import { fetchCategories, fetchProducts, Product, Category } from "../lib/api";
 import { ProductCard } from "../components/shop/ProductCard";
 import { QuickViewModal } from "../components/shop/QuickViewModal";
-import { useCurrency } from "../context/CurrencyContext";
 import "../styles/home.css";
 
 interface HeroSlide {
@@ -53,8 +52,8 @@ export function HomePage() {
   const [loading, setLoading] = useState(true);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
-
-  const { formatPrice } = useCurrency();
+  const [dragStartX, setDragStartX] = useState<number | null>(null);
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -120,6 +119,28 @@ export function HomePage() {
   const goPrev = () => setActiveSlide((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
   const goNext = () => setActiveSlide((prev) => (prev + 1) % heroSlides.length);
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    setIsPaused(true);
+    setDragStartX(e.touches[0].clientX);
+    setDragOffsetPx(0);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (dragStartX === null) return;
+    setDragOffsetPx(e.touches[0].clientX - dragStartX);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragStartX === null) return;
+    if (Math.abs(dragOffsetPx) > 45 && heroSlides.length > 1) {
+      if (dragOffsetPx < 0) goNext();
+      else goPrev();
+    }
+    setDragStartX(null);
+    setDragOffsetPx(0);
+    setIsPaused(false);
+  };
+
   const getCategoryIcon = (slug: string) => {
     switch (slug) {
       case "tops":
@@ -139,135 +160,92 @@ export function HomePage() {
     }
   };
 
-  const current = heroSlides[activeSlide] || FALLBACK_SLIDES[0];
-
   return (
-    <div className="home-page space-y-14 bg-white pb-16 sm:space-y-20">
-      {/* ─── Full-Width Product Advertisement Slider ─────────────────── */}
+    <div className="home-page space-y-12 bg-white pb-16 sm:space-y-16">
+      {/* ─── Clean Swipeable Product Advertisement Slider ───────────── */}
       <section
-        aria-label="Featured product showcase"
-        className="home-hero relative isolate overflow-hidden bg-black text-white"
+        aria-label="Featured products slider"
+        className="home-hero relative overflow-hidden bg-black"
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
       >
-        <div className="relative mx-auto min-h-[440px] max-w-7xl px-4 sm:min-h-[500px] sm:px-6 lg:min-h-[540px] lg:px-8">
-          {/* Background Product Visuals */}
-          <div className="grid min-h-[440px] grid-cols-1 items-center gap-8 py-10 sm:min-h-[500px] lg:min-h-[540px] lg:grid-cols-12 lg:gap-12 lg:py-12">
-            {/* Left Ad Copy */}
-            <div className="relative z-10 order-2 space-y-5 lg:order-1 lg:col-span-6">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span
-                  className={`inline-block rounded-sm px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] ${
-                    current.discountPercent && current.discountPercent > 0
-                      ? "bg-[#b91c1c] text-white"
-                      : "bg-[#e5c675] text-black"
-                  }`}
+        <div className="relative mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
+          <div className="group relative overflow-hidden rounded-xl bg-neutral-950">
+            {/* Smooth Sliding Track */}
+            <div
+              className={`flex ${dragStartX === null ? "transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]" : ""}`}
+              style={{
+                transform: `translateX(calc(-${activeSlide * 100}% + ${dragOffsetPx}px))`,
+              }}
+            >
+              {heroSlides.map((slide) => (
+                <Link
+                  key={slide.id}
+                  to={slide.ctaTo}
+                  draggable={false}
+                  className="relative block aspect-[16/10] w-full shrink-0 select-none overflow-hidden sm:aspect-[21/9] sm:max-h-[460px]"
+                  aria-label={slide.title}
                 >
-                  {current.badge}
-                </span>
-                <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-neutral-400">
-                  {current.eyebrow}
-                </span>
-              </div>
-
-              <h1 className="max-w-xl font-heading text-3xl font-black leading-[1.05] tracking-[-0.04em] text-white sm:text-5xl lg:text-[3.5rem]">
-                {current.title}
-              </h1>
-
-              <p className="line-clamp-2 max-w-lg text-sm leading-relaxed text-neutral-300 sm:text-base">
-                {current.subtitle}
-              </p>
-
-              {typeof current.priceCents === "number" && (
-                <div className="flex items-baseline gap-3 pt-1">
-                  <span className="font-heading text-2xl font-black text-white sm:text-3xl">
-                    {formatPrice(current.priceCents)}
-                  </span>
-                  {current.compareAtCents && current.compareAtCents > current.priceCents && (
-                    <span className="text-sm text-neutral-500 line-through sm:text-base">
-                      {formatPrice(current.compareAtCents)}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link to={current.ctaTo} className="hero-button-primary group">
-                  <span>{current.ctaLabel}</span>
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-                </Link>
-                <Link to="/shop" className="hero-button-secondary">
-                  <span>Browse All</span>
-                </Link>
-              </div>
-            </div>
-
-            {/* Right Product Advertisement Photo */}
-            <div className="relative order-1 lg:order-2 lg:col-span-6">
-              <Link
-                to={current.ctaTo}
-                className="group relative block aspect-[4/3] w-full overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950 sm:aspect-[16/10] lg:aspect-[5/4]"
-                aria-label={`View ${current.title}`}
-              >
-                {heroSlides.map((slide, idx) => (
                   <img
-                    key={slide.id}
                     src={slide.image}
                     alt={slide.title}
-                    className={`absolute inset-0 h-full w-full object-cover object-center transition-all duration-700 ease-out ${
-                      idx === activeSlide
-                        ? "scale-100 opacity-100 group-hover:scale-[1.03]"
-                        : "pointer-events-none scale-105 opacity-0"
-                    }`}
+                    draggable={false}
+                    className="h-full w-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.02]"
                   />
-                ))}
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
-              </Link>
+                  {/* Subtle bottom gradient + product name only */}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-4 pb-8 pt-12 sm:px-7 sm:pb-7 sm:pt-16">
+                    <h2 className="line-clamp-1 font-heading text-base font-bold tracking-tight text-white drop-shadow-sm sm:text-xl lg:text-2xl">
+                      {slide.title}
+                    </h2>
+                  </div>
+                </Link>
+              ))}
             </div>
-          </div>
 
-          {/* Slider Navigation Controls */}
-          {heroSlides.length > 1 && (
-            <div className="flex items-center justify-between border-t border-neutral-800/80 py-4">
-              <div className="flex items-center gap-2">
+            {/* Subtle Desktop Arrows */}
+            {heroSlides.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  aria-label="Previous slide"
+                  className="absolute left-3 top-1/2 hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-md transition-all hover:bg-black/80 group-hover:opacity-100 sm:grid"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  aria-label="Next slide"
+                  className="absolute right-3 top-1/2 hidden h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur-md transition-all hover:bg-black/80 group-hover:opacity-100 sm:grid"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </>
+            )}
+
+            {/* Minimal Bottom Dots */}
+            {heroSlides.length > 1 && (
+              <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 sm:bottom-4">
                 {heroSlides.map((slide, idx) => (
                   <button
                     key={slide.id}
                     type="button"
                     onClick={() => setActiveSlide(idx)}
-                    aria-label={`Show slide ${idx + 1}: ${slide.title}`}
-                    className={`h-1 rounded-full transition-all duration-300 ${
-                      idx === activeSlide ? "w-10 bg-[#e5c675]" : "w-4 bg-neutral-700 hover:bg-neutral-500"
+                    aria-label={`Slide ${idx + 1}: ${slide.title}`}
+                    className={`h-1.5 rounded-full transition-all duration-300 ${
+                      idx === activeSlide
+                        ? "w-6 bg-white"
+                        : "w-1.5 bg-white/45 hover:bg-white/75"
                     }`}
                   />
                 ))}
               </div>
-
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-[11px] tracking-widest text-neutral-400">
-                  {String(activeSlide + 1).padStart(2, "0")} / {String(heroSlides.length).padStart(2, "0")}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={goPrev}
-                    aria-label="Previous slide"
-                    className="grid h-9 w-9 place-items-center rounded-md border border-neutral-700 text-white transition-colors hover:border-white hover:bg-white hover:text-black"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={goNext}
-                    aria-label="Next slide"
-                    className="grid h-9 w-9 place-items-center rounded-md border border-neutral-700 text-white transition-colors hover:border-white hover:bg-white hover:text-black"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </section>
 
