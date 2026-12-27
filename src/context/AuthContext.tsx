@@ -11,6 +11,7 @@ export interface UserAddress {
   street: string;
   city: string;
   region: string;
+  digitalAddress?: string;
   isDefault: boolean;
 }
 

@@ -11,10 +11,7 @@ import {
   InitialSeller,
   InitialUser,
 } from "../db/seed.js";
-
-if (process.env.NODE_ENV === "production") {
-  throw new Error("Production API startup is disabled until database persistence and verified checkout are implemented.");
-}
+import { pool } from "../db/index.js";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
@@ -619,11 +616,111 @@ app.get("/api/sellers", (_req: Request, res: Response) => {
   res.json({ success: true, sellers: publicSellers });
 });
 
-// Products
-app.get("/api/products", (req: Request, res: Response) => {
-  const { category, sellerId, search, sort, brand, minPrice, maxPrice, gender, badge } = req.query;
+// ─── Persistent Catalog Storage (TiDB Cloud / MySQL) ──────────
+let catalogTableReady: Promise<void> | null = null;
 
-  let results = memoryProducts.filter((p) => p.approvalStatus === "approved" || !p.approvalStatus);
+async function ensureCatalogTable(): Promise<boolean> {
+  if (!pool) return false;
+  if (!catalogTableReady) {
+    catalogTableReady = (async () => {
+      await pool.execute(`
+        CREATE TABLE IF NOT EXISTS catalog_products (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          seller_id INT NOT NULL DEFAULT 1,
+          slug VARCHAR(255) NOT NULL UNIQUE,
+          name VARCHAR(255) NOT NULL,
+          brand VARCHAR(120) NOT NULL DEFAULT 'CYYBRID',
+          category VARCHAR(100) NOT NULL,
+          sub_category VARCHAR(100) NOT NULL DEFAULT 'General',
+          description TEXT NOT NULL,
+          features_json TEXT NOT NULL,
+          price_cents INT NOT NULL,
+          compare_at_cents INT NULL,
+          images_json TEXT NOT NULL,
+          colorway VARCHAR(150) NOT NULL DEFAULT 'Standard',
+          rating DOUBLE NOT NULL DEFAULT 5.0,
+          rating_count INT NOT NULL DEFAULT 1,
+          is_new TINYINT(1) NOT NULL DEFAULT 1,
+          is_featured TINYINT(1) NOT NULL DEFAULT 0,
+          is_trending TINYINT(1) NOT NULL DEFAULT 0,
+          badge VARCHAR(60) NULL,
+          gender VARCHAR(40) NOT NULL DEFAULT 'Unisex',
+          sku VARCHAR(120) NOT NULL,
+          approval_status VARCHAR(40) NOT NULL DEFAULT 'approved',
+          sizes_json TEXT NOT NULL,
+          total_stock INT NOT NULL DEFAULT 0,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+      `);
+    })().catch((err) => {
+      catalogTableReady = null;
+      throw err;
+    });
+  }
+  await catalogTableReady;
+  return true;
+}
+
+function mapCatalogRow(row: any): StoredProduct {
+  let features: string[] = [];
+  let images: string[] = [];
+  let sizes: { label: string; stock: number }[] = [];
+  try { features = JSON.parse(row.features_json || "[]"); } catch {}
+  try { images = JSON.parse(row.images_json || "[]"); } catch {}
+  try { sizes = JSON.parse(row.sizes_json || "[]"); } catch {}
+  const totalStock = Number(row.total_stock ?? sizes.reduce((s, sz) => s + Number(sz.stock || 0), 0));
+  return {
+    id: 10000 + Number(row.id),
+    sellerId: Number(row.seller_id || 1),
+    slug: String(row.slug),
+    name: String(row.name),
+    brand: String(row.brand || "CYYBRID"),
+    category: String(row.category),
+    subCategory: String(row.sub_category || "General"),
+    description: String(row.description || ""),
+    features,
+    priceCents: Number(row.price_cents || 0),
+    compareAtCents: row.compare_at_cents != null ? Number(row.compare_at_cents) : undefined,
+    images,
+    colorway: String(row.colorway || "Standard"),
+    rating: Number(row.rating ?? 5.0),
+    ratingCount: Number(row.rating_count ?? 1),
+    isNew: Boolean(row.is_new),
+    isFeatured: Boolean(row.is_featured),
+    isTrending: Boolean(row.is_trending),
+    badge: row.badge || undefined,
+    gender: row.gender || "Unisex",
+    sku: String(row.sku || ""),
+    approvalStatus: (row.approval_status || "approved") as StoredProduct["approvalStatus"],
+    sizes,
+    totalStock,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
+  } as StoredProduct;
+}
+
+async function loadAllProducts(): Promise<StoredProduct[]> {
+  try {
+    if (await ensureCatalogTable()) {
+      const [rows]: any = await pool!.execute(
+        `SELECT * FROM catalog_products ORDER BY id DESC`
+      );
+      const dbProducts = (rows || []).map(mapCatalogRow);
+      return [...dbProducts, ...memoryProducts];
+    }
+  } catch (err) {
+    console.error("Failed to read catalog_products:", (err as any)?.code || (err as any)?.message);
+  }
+  return memoryProducts;
+}
+
+// Products
+app.get("/api/products", async (req: Request, res: Response) => {
+  const { category, sellerId, search, sort, brand, minPrice, maxPrice } = req.query;
+
+  const allProducts = await loadAllProducts();
+  let results = allProducts.filter((p) => p.approvalStatus === "approved" || !p.approvalStatus);
 
   if (sellerId) {
     results = results.filter((p) => p.sellerId === Number(sellerId));
@@ -688,9 +785,10 @@ app.get("/api/products", (req: Request, res: Response) => {
 });
 
 // Single Product by Slug
-app.get("/api/products/:slug", (req: Request, res: Response) => {
+app.get("/api/products/:slug", async (req: Request, res: Response) => {
   const { slug } = req.params;
-  const product = memoryProducts.find((p) => p.slug === slug);
+  const allProducts = await loadAllProducts();
+  const product = allProducts.find((p) => p.slug === slug);
 
   if (!product) {
     return res.status(404).json({ error: "Product not found" });
@@ -787,73 +885,321 @@ app.post("/api/paystack/initialize", async (req: Request, res: Response) => {
 // ─── Seller & Admin Dashboard Operations ────────────────────────
 
 // Seller/Admin Products
-app.get("/api/seller/products", requireAdminOrSeller, (req: Request, res: Response) => {
+app.get("/api/seller/products", requireAdminOrSeller, async (req: Request, res: Response) => {
   const session = (req as any).userSession;
+  const allProducts = await loadAllProducts();
   if (session.role === "admin") {
     const sId = req.query.sellerId ? Number(req.query.sellerId) : undefined;
-    const prods = sId ? memoryProducts.filter((p) => p.sellerId === sId) : memoryProducts;
+    const prods = sId ? allProducts.filter((p) => p.sellerId === sId) : allProducts;
     return res.json({ success: true, products: prods });
   }
-  const sellerProducts = memoryProducts.filter((p) => p.sellerId === session.sellerId);
+  const sellerProducts = allProducts.filter((p) => p.sellerId === session.sellerId);
   res.json({ success: true, products: sellerProducts });
 });
 
-// Save Product
-app.post("/api/seller/products", requireAdminOrSeller, (req: Request, res: Response) => {
-  const session = (req as any).userSession;
-  const { name, brand, category, subCategory, description, features, priceCents, compareAtCents, images, colorway, badge, gender, sku, sizes } = req.body;
+// Save Product (persists to TiDB Cloud catalog_products when DATABASE_URL is configured)
+app.post("/api/seller/products", requireAdminOrSeller, async (req: Request, res: Response) => {
+  try {
+    const session = (req as any).userSession;
+    const {
+      name,
+      brand,
+      category,
+      subCategory,
+      description,
+      features,
+      priceCents,
+      compareAtCents,
+      images,
+      colorway,
+      badge,
+      gender,
+      sku,
+      sizes,
+      isFeatured,
+      isTrending,
+    } = req.body;
 
-  if (!name || !category || !priceCents || !images || !sizes || sizes.length === 0) {
-    return res.status(400).json({ error: "Missing required product fields or size variants." });
+    const cleanName = String(name || "").trim();
+    const cleanCategory = String(category || "").trim();
+    const numericPrice = Math.round(Number(priceCents || 0));
+    const cleanImages = (Array.isArray(images) ? images : [images])
+      .map((i: any) => String(i || "").trim())
+      .filter(Boolean);
+    const cleanSizes = Array.isArray(sizes)
+      ? sizes
+          .map((s: any) => ({ label: String(s.label || "").trim(), stock: Math.max(0, Number(s.stock || 0)) }))
+          .filter((s) => s.label.length > 0)
+      : [];
+
+    if (!cleanName || !cleanCategory || numericPrice <= 0 || cleanImages.length === 0 || cleanSizes.length === 0) {
+      return res.status(400).json({ error: "Please provide product name, category, price, image URL, and at least one size variant." });
+    }
+
+    const sellerId = session.role === "admin" && req.body.sellerId ? Number(req.body.sellerId) : (session.sellerId || 1);
+    const seller = memorySellers.find((s) => s.id === sellerId);
+    const slug = `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${Date.now().toString(36)}`;
+    const totalStock = cleanSizes.reduce((sum, s) => sum + s.stock, 0);
+    const cleanFeatures = Array.isArray(features) ? features.map((f: any) => String(f)).filter(Boolean) : [];
+    const cleanSku = String(sku || `SKU-${Date.now().toString(36).toUpperCase()}`).trim();
+    const cleanBrand = String(brand || seller?.storeName || "CYYBRID").trim();
+    const cleanSub = String(subCategory || "General").trim();
+    const cleanDesc = String(description || `${cleanName} curated by ${cleanBrand}.`).trim();
+    const cleanColor = String(colorway || "Standard").trim();
+    const cleanBadge = String(badge || "NEW DROP").trim() || undefined;
+    const cleanGender = String(gender || "Unisex").trim();
+    const numericCompare = compareAtCents ? Math.round(Number(compareAtCents)) : undefined;
+
+    if (await ensureCatalogTable()) {
+      const [result]: any = await pool!.execute(
+        `INSERT INTO catalog_products (
+          seller_id, slug, name, brand, category, sub_category, description,
+          features_json, price_cents, compare_at_cents, images_json, colorway,
+          rating, rating_count, is_new, is_featured, is_trending, badge, gender,
+          sku, approval_status, sizes_json, total_stock
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 5.0, 1, 1, ?, ?, ?, ?, ?, 'approved', ?, ?)`,
+        [
+          sellerId,
+          slug,
+          cleanName,
+          cleanBrand,
+          cleanCategory,
+          cleanSub,
+          cleanDesc,
+          JSON.stringify(cleanFeatures),
+          numericPrice,
+          numericCompare ?? null,
+          JSON.stringify(cleanImages),
+          cleanColor,
+          isFeatured ? 1 : 0,
+          isTrending ? 1 : 0,
+          cleanBadge ?? null,
+          cleanGender,
+          cleanSku,
+          JSON.stringify(cleanSizes),
+          totalStock,
+        ]
+      );
+      const [rows]: any = await pool!.execute(`SELECT * FROM catalog_products WHERE id = ? LIMIT 1`, [result.insertId]);
+      const created = mapCatalogRow(rows[0]);
+      addAuditLog(session.name, session.role, "Product Added", created.name, `Saved to database (${created.category})`);
+      return res.status(201).json({ success: true, product: created });
+    }
+
+    const newProduct: StoredProduct = {
+      id: memoryProducts.length + 1,
+      sellerId,
+      slug,
+      name: cleanName,
+      brand: cleanBrand,
+      category: cleanCategory as StoredProduct["category"],
+      subCategory: cleanSub,
+      description: cleanDesc,
+      features: cleanFeatures,
+      priceCents: numericPrice,
+      compareAtCents: numericCompare,
+      images: cleanImages,
+      colorway: cleanColor,
+      rating: 5.0,
+      ratingCount: 1,
+      isNew: true,
+      isFeatured: Boolean(isFeatured),
+      isTrending: Boolean(isTrending),
+      badge: cleanBadge,
+      gender: cleanGender,
+      sku: cleanSku,
+      approvalStatus: "approved",
+      sizes: cleanSizes,
+      totalStock,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    memoryProducts.unshift(newProduct);
+    addAuditLog(session.name, session.role, "Product Added", newProduct.name, `Published to ${seller?.storeName || "Marketplace"}`);
+    res.status(201).json({ success: true, product: newProduct });
+  } catch (err: any) {
+    console.error("Add product failed:", err?.code || err?.message);
+    res.status(500).json({ error: err?.message || "Failed to save product." });
   }
+});
 
-  const sellerId = session.role === "admin" && req.body.sellerId ? Number(req.body.sellerId) : (session.sellerId || 1);
-  const seller = memorySellers.find((s) => s.id === sellerId);
-  const slug = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString(36)}`;
-  const totalStock = sizes.reduce((sum: number, s: any) => sum + Number(s.stock || 0), 0);
+// Update Product
+app.put("/api/seller/products/:id", requireAdminOrSeller, async (req: Request, res: Response) => {
+  try {
+    const session = (req as any).userSession;
+    const rawId = Number(req.params.id);
+    const {
+      name,
+      brand,
+      category,
+      subCategory,
+      description,
+      priceCents,
+      compareAtCents,
+      images,
+      colorway,
+      badge,
+      gender,
+      sku,
+      sizes,
+      isFeatured,
+      isTrending,
+    } = req.body;
 
-  const newProduct: StoredProduct = {
-    id: memoryProducts.length + 1,
-    sellerId,
-    slug,
-    name: name.trim(),
-    brand: (brand || seller?.storeName || "CYYBRID").trim(),
-    category,
-    subCategory: subCategory || "General",
-    description: description || "",
-    features: Array.isArray(features) ? features : [],
-    priceCents: Number(priceCents),
-    compareAtCents: compareAtCents ? Number(compareAtCents) : undefined,
-    images: Array.isArray(images) ? images : [images],
-    colorway: colorway || "Standard",
-    rating: 5.0,
-    ratingCount: 1,
-    isNew: true,
-    isFeatured: false,
-    isTrending: false,
-    badge: badge || "NEW DROP",
-    gender: gender || "Unisex",
-    sku: sku || `SKU-${Date.now().toString(36).toUpperCase()}`,
-    approvalStatus: "approved",
-    sizes: sizes.map((s: any) => ({ label: s.label, stock: Number(s.stock || 0) })),
-    totalStock,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
+    const cleanSizes = Array.isArray(sizes)
+      ? sizes.map((s: any) => ({ label: String(s.label || "").trim(), stock: Math.max(0, Number(s.stock || 0)) })).filter((s) => s.label)
+      : [];
+    const totalStock = cleanSizes.reduce((sum, s) => sum + s.stock, 0);
+    const cleanImages = (Array.isArray(images) ? images : [images]).map((i: any) => String(i || "").trim()).filter(Boolean);
 
-  memoryProducts.unshift(newProduct);
+    if (rawId >= 10000 && (await ensureCatalogTable())) {
+      const dbId = rawId - 10000;
+      const [existingRows]: any = await pool!.execute(`SELECT * FROM catalog_products WHERE id = ? LIMIT 1`, [dbId]);
+      if (!existingRows || existingRows.length === 0) {
+        return res.status(404).json({ error: "Product not found." });
+      }
+      const existing = existingRows[0];
+      if (session.role === "seller" && Number(existing.seller_id) !== Number(session.sellerId)) {
+        return res.status(403).json({ error: "Forbidden: Cannot edit another seller's product." });
+      }
+      await pool!.execute(
+        `UPDATE catalog_products
+         SET name = ?, brand = ?, category = ?, sub_category = ?, description = ?,
+             price_cents = ?, compare_at_cents = ?, images_json = ?, colorway = ?,
+             badge = ?, gender = ?, sku = ?, sizes_json = ?, total_stock = ?,
+             is_featured = ?, is_trending = ?
+         WHERE id = ?`,
+        [
+          String(name || existing.name).trim(),
+          String(brand || existing.brand).trim(),
+          String(category || existing.category).trim(),
+          String(subCategory || existing.sub_category).trim(),
+          String(description ?? existing.description).trim(),
+          Math.round(Number(priceCents || existing.price_cents)),
+          compareAtCents ? Math.round(Number(compareAtCents)) : null,
+          JSON.stringify(cleanImages.length > 0 ? cleanImages : JSON.parse(existing.images_json || "[]")),
+          String(colorway || existing.colorway).trim(),
+          badge ? String(badge).trim() : null,
+          String(gender || existing.gender).trim(),
+          String(sku || existing.sku).trim(),
+          JSON.stringify(cleanSizes.length > 0 ? cleanSizes : JSON.parse(existing.sizes_json || "[]")),
+          cleanSizes.length > 0 ? totalStock : Number(existing.total_stock || 0),
+          typeof isFeatured === "boolean" ? (isFeatured ? 1 : 0) : existing.is_featured,
+          typeof isTrending === "boolean" ? (isTrending ? 1 : 0) : existing.is_trending,
+          dbId,
+        ]
+      );
+      const [rows]: any = await pool!.execute(`SELECT * FROM catalog_products WHERE id = ? LIMIT 1`, [dbId]);
+      const updated = mapCatalogRow(rows[0]);
+      addAuditLog(session.name, session.role, "Product Updated", updated.name, "Updated product details in database.");
+      return res.json({ success: true, product: updated });
+    }
 
-  addAuditLog(session.name, session.role, "Product Added", newProduct.name, `Published to ${seller?.storeName || "Marketplace"}`);
+    const mem = memoryProducts.find((p) => p.id === rawId);
+    if (!mem) return res.status(404).json({ error: "Product not found." });
+    if (session.role === "seller" && mem.sellerId !== session.sellerId) {
+      return res.status(403).json({ error: "Forbidden: Cannot edit another seller's product." });
+    }
+    if (name) mem.name = String(name).trim();
+    if (brand) mem.brand = String(brand).trim();
+    if (category) mem.category = category;
+    if (subCategory) mem.subCategory = String(subCategory).trim();
+    if (description !== undefined) mem.description = String(description).trim();
+    if (priceCents) mem.priceCents = Math.round(Number(priceCents));
+    mem.compareAtCents = compareAtCents ? Math.round(Number(compareAtCents)) : undefined;
+    if (cleanImages.length > 0) mem.images = cleanImages;
+    if (colorway) mem.colorway = String(colorway).trim();
+    if (badge !== undefined) mem.badge = badge ? String(badge).trim() : undefined;
+    if (gender) mem.gender = String(gender).trim();
+    if (sku) mem.sku = String(sku).trim();
+    if (cleanSizes.length > 0) {
+      mem.sizes = cleanSizes;
+      syncProductTotalStock(mem);
+    }
+    mem.updatedAt = new Date().toISOString();
+    res.json({ success: true, product: mem });
+  } catch (err: any) {
+    console.error("Update product failed:", err?.code || err?.message);
+    res.status(500).json({ error: err?.message || "Failed to update product." });
+  }
+});
 
-  res.status(201).json({ success: true, product: newProduct });
+// Delete Product
+app.delete("/api/seller/products/:id", requireAdminOrSeller, async (req: Request, res: Response) => {
+  try {
+    const session = (req as any).userSession;
+    const rawId = Number(req.params.id);
+
+    if (rawId >= 10000 && (await ensureCatalogTable())) {
+      const dbId = rawId - 10000;
+      const [existingRows]: any = await pool!.execute(`SELECT id, name, seller_id FROM catalog_products WHERE id = ? LIMIT 1`, [dbId]);
+      if (!existingRows || existingRows.length === 0) {
+        return res.status(404).json({ error: "Product not found." });
+      }
+      if (session.role === "seller" && Number(existingRows[0].seller_id) !== Number(session.sellerId)) {
+        return res.status(403).json({ error: "Forbidden: Cannot delete another seller's product." });
+      }
+      await pool!.execute(`DELETE FROM catalog_products WHERE id = ?`, [dbId]);
+      addAuditLog(session.name, session.role, "Product Deleted", String(existingRows[0].name), "Removed product from database.");
+      return res.json({ success: true, deletedId: rawId });
+    }
+
+    const idx = memoryProducts.findIndex((p) => p.id === rawId);
+    if (idx === -1) return res.status(404).json({ error: "Product not found." });
+    if (session.role === "seller" && memoryProducts[idx].sellerId !== session.sellerId) {
+      return res.status(403).json({ error: "Forbidden: Cannot delete another seller's product." });
+    }
+    const [removed] = memoryProducts.splice(idx, 1);
+    addAuditLog(session.name, session.role, "Product Deleted", removed.name, "Removed product from catalog.");
+    res.json({ success: true, deletedId: rawId });
+  } catch (err: any) {
+    console.error("Delete product failed:", err?.code || err?.message);
+    res.status(500).json({ error: err?.message || "Failed to delete product." });
+  }
 });
 
 // Restock
-app.post("/api/seller/restock", requireAdminOrSeller, (req: Request, res: Response) => {
+app.post("/api/seller/restock", requireAdminOrSeller, async (req: Request, res: Response) => {
   const session = (req as any).userSession;
   const { productId, sizeLabel, addStock, reason = "Manual Restock" } = req.body;
+  const numericId = Number(productId);
 
-  const prod = memoryProducts.find((p) => p.id === Number(productId));
+  if (numericId >= 10000 && (await ensureCatalogTable())) {
+    const dbId = numericId - 10000;
+    const [rows]: any = await pool!.execute(`SELECT * FROM catalog_products WHERE id = ? LIMIT 1`, [dbId]);
+    if (!rows || rows.length === 0) return res.status(404).json({ error: "Product not found" });
+    const prod = mapCatalogRow(rows[0]);
+    if (session.role === "seller" && prod.sellerId !== session.sellerId) {
+      return res.status(403).json({ error: "Forbidden: Cannot restock another seller's inventory." });
+    }
+    const sizeObj = prod.sizes.find((s) => s.label.toLowerCase() === String(sizeLabel).toLowerCase());
+    if (!sizeObj) return res.status(404).json({ error: `Size variant "${sizeLabel}" not found` });
+    const prev = sizeObj.stock;
+    sizeObj.stock = Math.max(0, sizeObj.stock + Number(addStock));
+    syncProductTotalStock(prod);
+    await pool!.execute(
+      `UPDATE catalog_products SET sizes_json = ?, total_stock = ? WHERE id = ?`,
+      [JSON.stringify(prod.sizes), prod.totalStock, dbId]
+    );
+    const log: InventoryLog = {
+      id: memoryLogs.length + 1,
+      productId: prod.id,
+      sellerId: prod.sellerId,
+      productName: prod.name,
+      sizeLabel: sizeObj.label,
+      changeQty: Number(addStock),
+      previousStock: prev,
+      newStock: sizeObj.stock,
+      reason,
+      adminUser: session.name,
+      createdAt: new Date().toISOString(),
+    };
+    memoryLogs.unshift(log);
+    return res.json({ success: true, product: prod, log });
+  }
+
+  const prod = memoryProducts.find((p) => p.id === numericId);
   if (!prod) return res.status(404).json({ error: "Product not found" });
 
   if (session.role === "seller" && prod.sellerId !== session.sellerId) {

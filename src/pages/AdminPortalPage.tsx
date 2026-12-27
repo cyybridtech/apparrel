@@ -1947,95 +1947,229 @@ export function AdminPortalPage() {
 
       {/* PRODUCT MODAL */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
-          <div className="w-full max-w-xl bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5 my-8">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+          <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5 my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-heading font-black text-base text-slate-950">
-                {editingProduct ? "Edit Product" : "Add New Product"}
-              </h3>
-              <button onClick={() => setIsAddModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-950">
+              <div>
+                <h3 className="font-heading font-black text-lg text-slate-950">
+                  {editingProduct ? "Edit Product" : "Add New Product"}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Published products are saved directly to your live database catalog.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-950"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Product Title</label>
-                <input
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="e.g. Court Heritage Retro High"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
-                />
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Product Title <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="e.g. Court Heritage 85 Retro High"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                  />
+                </div>
 
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Category</label>
+                  <label className="block font-bold text-slate-700 mb-1">Brand</label>
+                  <input
+                    type="text"
+                    value={formBrand}
+                    onChange={(e) => setFormBrand(e.target.value)}
+                    placeholder="e.g. CYYBRID"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Category <span className="text-rose-500">*</span>
+                  </label>
                   <select
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
                   >
-                    <option value="sneakers">Footwear & Sneakers</option>
-                    <option value="watches">Watches & Horology</option>
-                    <option value="tops">Streetwear & Apparel</option>
-                    <option value="tech">Electronics & Audio</option>
-                    <option value="bags">Leather & Travel Bags</option>
+                    <option value="sneakers">Footwear &amp; Sneakers</option>
+                    <option value="watches">Watches &amp; Horology</option>
+                    <option value="tops">Streetwear &amp; Apparel</option>
+                    <option value="tech">Electronics &amp; Audio</option>
+                    <option value="bags">Leather &amp; Travel Bags</option>
+                    <option value="perfumes">Perfumes &amp; Fragrances</option>
+                    <option value="body-sprays">Body Sprays &amp; Grooming</option>
                   </select>
                 </div>
+
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Price (Pesewas / GH₵)</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Selling Price (GH₵) <span className="text-rose-500">*</span>
+                  </label>
                   <input
                     type="number"
+                    min="0.01"
+                    step="0.01"
                     required
-                    value={formPriceCents / 100}
+                    value={formPriceCents / 100 || ""}
                     onChange={(e) => setFormPriceCents(Math.round(parseFloat(e.target.value || "0") * 100))}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-slate-950"
+                    placeholder="850.00"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Compare-At Price (GH₵) <span className="text-slate-400 font-normal">Optional</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formCompareAtCents ? formCompareAtCents / 100 : ""}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value || "0");
+                      setFormCompareAtCents(val > 0 ? Math.round(val * 100) : undefined);
+                    }}
+                    placeholder="1100.00"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Colorway</label>
+                  <input
+                    type="text"
+                    value={formColorway}
+                    onChange={(e) => setFormColorway(e.target.value)}
+                    placeholder="e.g. Obsidian Black / Gold"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Badge</label>
+                  <input
+                    type="text"
+                    value={formBadge}
+                    onChange={(e) => setFormBadge(e.target.value)}
+                    placeholder="NEW DROP, LIMITED, BESTSELLER"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs uppercase text-slate-900 focus:bg-white focus:outline-none focus:border-black"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Image URL</label>
-                <input
-                  type="url"
-                  required
-                  value={formImages[0] || ""}
-                  onChange={(e) => setFormImages([e.target.value])}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-slate-950"
+                <label className="block font-bold text-slate-700 mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={formDescription}
+                  onChange={(e) => setFormDescription(e.target.value)}
+                  placeholder="Material, fit, craftsmanship, or key highlights..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black resize-none"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Sizes & Stock Levels</label>
-                <div className="grid grid-cols-3 gap-2">
+                <label className="block font-bold text-slate-700 mb-1">
+                  Product Image URL <span className="text-rose-500">*</span>
+                </label>
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden shrink-0">
+                    {formImages[0] ? (
+                      <img src={formImages[0]} alt="Preview" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-300">
+                        <ImageIcon className="w-5 h-5" />
+                      </div>
+                    )}
+                  </div>
+                  <input
+                    type="url"
+                    required
+                    value={formImages[0] || ""}
+                    onChange={(e) => setFormImages([e.target.value])}
+                    placeholder="https://images.unsplash.com/..."
+                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block font-bold text-slate-700">Sizes &amp; Opening Stock</label>
+                  <button
+                    type="button"
+                    onClick={() => setFormSizes([...formSizes, { label: "XL", stock: 10 }])}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-black hover:underline"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Size</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {formSizes.map((sz, idx) => (
-                    <div key={idx} className="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                      <span className="font-bold text-slate-800">{sz.label}</span>
+                    <div key={idx} className="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={sz.label}
+                        onChange={(e) => {
+                          const updated = [...formSizes];
+                          updated[idx].label = e.target.value;
+                          setFormSizes(updated);
+                        }}
+                        className="w-full min-w-0 bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-900"
+                        placeholder="Size"
+                      />
                       <input
                         type="number"
                         min="0"
                         value={sz.stock}
                         onChange={(e) => {
                           const updated = [...formSizes];
-                          updated[idx].stock = parseInt(e.target.value || "0", 10);
+                          updated[idx].stock = Math.max(0, parseInt(e.target.value || "0", 10));
                           setFormSizes(updated);
                         }}
-                        className="w-12 bg-white border border-slate-300 rounded px-1 py-0.5 text-center font-mono font-bold"
+                        className="w-14 shrink-0 bg-white border border-slate-200 rounded-lg px-1.5 py-1 text-center font-mono font-bold text-[11px]"
                       />
+                      {formSizes.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setFormSizes(formSizes.filter((_, i) => i !== idx))}
+                          className="p-1 text-slate-400 hover:text-rose-600"
+                          aria-label="Remove size"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <button type="button" onClick={() => setIsAddModalOpen(false)} className="px-4 py-2 font-bold text-slate-600">
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl font-bold text-slate-600 hover:bg-slate-100"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary py-2 px-5 font-bold">
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-black hover:bg-neutral-800 text-white font-bold transition-colors"
+                >
                   {editingProduct ? "Save Changes" : "Publish Product"}
                 </button>
               </div>

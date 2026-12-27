@@ -22,6 +22,7 @@ import { useAuth, UserAddress } from "../context/AuthContext";
 import { useCurrency } from "../context/CurrencyContext";
 import { Order, fetchOrders } from "../lib/api";
 import { formatDateTime } from "../lib/utils";
+import { GHANA_REGIONS, getCitiesForRegion, isValidGhanaDigitalAddress } from "../lib/ghanaLocations";
 
 export function AccountPage() {
   const { user, isAuthenticated, logout, openAuthModal, addAddress, removeAddress, setDefaultAddress } = useAuth();
@@ -39,8 +40,10 @@ export function AccountPage() {
     street: "",
     city: "Accra",
     region: "Greater Accra",
+    digitalAddress: "",
     isDefault: false,
   });
+  const [addressError, setAddressError] = useState("");
 
   useEffect(() => {
     if (!isAuthenticated || !user) return;
@@ -48,8 +51,13 @@ export function AccountPage() {
     setLoadingOrders(true);
     fetchOrders()
       .then((data) => {
-        // Filter orders placed by this user's email or all if matching
-        const userOrders = data.filter((o) => o.email.toLowerCase() === user.email.toLowerCase());
+        const userEmail = (user.email || "").toLowerCase();
+        const userPhoneDigits = (user.phone || "").replace(/\D/g, "");
+        const userOrders = data.filter((o) => {
+          const matchEmail = userEmail && (o.email || "").toLowerCase() === userEmail;
+          const matchPhone = userPhoneDigits.length >= 7 && (o.phone || "").replace(/\D/g, "") === userPhoneDigits;
+          return Boolean(matchEmail || matchPhone);
+        });
         setOrders(userOrders);
       })
       .catch(() => setOrders([]))
@@ -92,8 +100,19 @@ export function AccountPage() {
 
   const handleAddAddressSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAddress.street || !newAddress.recipientName || !newAddress.phone) return;
-    addAddress(newAddress);
+    setAddressError("");
+    if (!newAddress.street.trim() || !newAddress.recipientName.trim() || !newAddress.phone.trim()) {
+      setAddressError("Please fill in recipient name, phone number, and street address.");
+      return;
+    }
+    if (newAddress.digitalAddress && !isValidGhanaDigitalAddress(newAddress.digitalAddress)) {
+      setAddressError("Enter a valid GhanaPost GPS address (e.g. GA-183-8164) or leave it blank.");
+      return;
+    }
+    addAddress({
+      ...newAddress,
+      digitalAddress: newAddress.digitalAddress.trim().toUpperCase() || undefined,
+    });
     setIsAddAddressOpen(false);
     setNewAddress({
       label: "Home",
@@ -102,6 +121,7 @@ export function AccountPage() {
       street: "",
       city: "Accra",
       region: "Greater Accra",
+      digitalAddress: "",
       isDefault: false,
     });
   };
@@ -464,6 +484,11 @@ export function AccountPage() {
                   <p className="font-semibold text-slate-900">{addr.recipientName}</p>
                   <p>{addr.street}</p>
                   <p>{addr.city}, {addr.region}</p>
+                  {addr.digitalAddress && (
+                    <p className="font-mono text-[11px] font-bold text-black">
+                      GPS: {addr.digitalAddress}
+                    </p>
+                  )}
                   <p className="text-slate-400 pt-1">{addr.phone}</p>
                 </div>
 
@@ -550,32 +575,69 @@ export function AccountPage() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-                        City
+                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                        Region <span className="text-rose-500">*</span>
                       </label>
-                      <input
-                        type="text"
+                      <select
+                        required
+                        value={newAddress.region}
+                        onChange={(e) => {
+                          const nextRegion = e.target.value;
+                          const cities = getCitiesForRegion(nextRegion);
+                          setNewAddress({
+                            ...newAddress,
+                            region: nextRegion,
+                            city: cities[0] || "",
+                          });
+                        }}
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                      >
+                        {GHANA_REGIONS.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                        City / Town <span className="text-rose-500">*</span>
+                      </label>
+                      <select
                         required
                         value={newAddress.city}
                         onChange={(e) => setNewAddress({ ...newAddress, city: e.target.value })}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold uppercase text-slate-600 mb-1">
-                        Region
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newAddress.region}
-                        onChange={(e) => setNewAddress({ ...newAddress, region: e.target.value })}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-                      />
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                      >
+                        {getCitiesForRegion(newAddress.region).map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                      GhanaPost GPS Digital Address <span className="text-slate-400 font-normal normal-case">(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={newAddress.digitalAddress}
+                      onChange={(e) => setNewAddress({ ...newAddress, digitalAddress: e.target.value.toUpperCase() })}
+                      placeholder="e.g. GA-183-8164"
+                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono uppercase text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                    />
+                  </div>
+
+                  {addressError && (
+                    <p className="text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                      {addressError}
+                    </p>
+                  )}
 
                   <div className="pt-2 flex items-center gap-2">
                     <input

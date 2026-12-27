@@ -19,6 +19,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { GHANA_REGIONS as ALL_GHANA_REGIONS, getCitiesForRegion } from "../lib/ghanaLocations";
 
 interface AuthPageProps {
   initialMode?: "login" | "register";
@@ -51,18 +52,7 @@ const EDITORIAL_SLIDES = [
   },
 ];
 
-const GHANA_REGIONS = [
-  "Greater Accra",
-  "Ashanti",
-  "Western",
-  "Central",
-  "Eastern",
-  "Volta",
-  "Northern",
-  "Bono",
-  "Upper East",
-  "Upper West",
-];
+const GHANA_REGIONS = ALL_GHANA_REGIONS;
 
 function toUsername(firstName: string, otherName: string): string {
   return `${firstName} ${otherName}`
@@ -797,19 +787,7 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="signup-city" className="block text-xs font-bold text-slate-700 mb-1.5">
-                    City
-                  </label>
-                  <input
-                    id="signup-city"
-                    type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
-                  />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="signup-region" className="block text-xs font-bold text-slate-700 mb-1.5">
                     Region
@@ -817,12 +795,34 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
                   <select
                     id="signup-region"
                     value={region}
-                    onChange={(e) => setRegion(e.target.value)}
+                    onChange={(e) => {
+                      const nextRegion = e.target.value;
+                      const cities = getCitiesForRegion(nextRegion);
+                      setRegion(nextRegion);
+                      setCity(cities[0] || "");
+                    }}
                     className="w-full px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
                   >
                     {GHANA_REGIONS.map((r) => (
                       <option key={r} value={r}>
                         {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="signup-city" className="block text-xs font-bold text-slate-700 mb-1.5">
+                    City / Town
+                  </label>
+                  <select
+                    id="signup-city"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="w-full px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:outline-none focus:bg-white focus:border-slate-950 focus:ring-2 focus:ring-slate-950/10 transition-all"
+                  >
+                    {getCitiesForRegion(region).map((c) => (
+                      <option key={c} value={c}>
+                        {c}
                       </option>
                     ))}
                   </select>
