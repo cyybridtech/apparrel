@@ -1131,8 +1131,88 @@ export function AdminPortalPage() {
                   </div>
                 </div>
               </div>
+            ) : loading ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((n) => (
+                  <div key={n} className="h-28 rounded-3xl bg-white border border-slate-200/80 p-6 animate-pulse space-y-3">
+                    <div className="h-3 w-24 rounded bg-slate-200" />
+                    <div className="h-7 w-32 rounded bg-slate-200" />
+                  </div>
+                ))}
+              </div>
             ) : (
-              <div className="p-12 text-center text-slate-400">Loading data...</div>
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Catalog Products
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-heading font-black text-slate-950 font-mono">
+                      {products.length}
+                    </div>
+                  </div>
+
+                  <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Inventory Value
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-heading font-black text-emerald-600 font-mono">
+                      {formatPrice(products.reduce((sum, p) => sum + p.priceCents * (p.totalStock || 0), 0))}
+                    </div>
+                  </div>
+
+                  <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      {isAdminRole ? "Active Sellers" : "Low Stock Items"}
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-heading font-black text-slate-950 font-mono">
+                      {isAdminRole ? teamMembers.length : products.filter((p) => p.totalStock <= 5).length}
+                    </div>
+                  </div>
+
+                  <div className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                      Orders Tracked
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-heading font-black text-slate-950 font-mono">
+                      {orders.length}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <button
+                    type="button"
+                    onClick={() => selectTab("products")}
+                    className="p-5 rounded-2xl bg-white border border-slate-200 hover:border-black transition-colors text-left space-y-1"
+                  >
+                    <div className="text-sm font-black font-heading text-slate-950">Manage Products</div>
+                    <div className="text-xs text-slate-500">Add, edit, price, and organize your catalog.</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectTab("restock")}
+                    className="p-5 rounded-2xl bg-white border border-slate-200 hover:border-black transition-colors text-left space-y-1"
+                  >
+                    <div className="text-sm font-black font-heading text-slate-950">Inventory &amp; Restock</div>
+                    <div className="text-xs text-slate-500">Adjust stock levels per size variant in 1 click.</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectTab(isAdminRole ? "team" : "orders")}
+                    className="p-5 rounded-2xl bg-white border border-slate-200 hover:border-black transition-colors text-left space-y-1"
+                  >
+                    <div className="text-sm font-black font-heading text-slate-950">
+                      {isAdminRole ? "Sellers & Team" : "Orders & Dispatch"}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {isAdminRole
+                        ? "View seller stores, commissions, and payout accounts."
+                        : "Track fulfillment stages and courier details."}
+                    </div>
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         )}

@@ -142,17 +142,16 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
     setFormError(null);
   }, [initialMode]);
 
-  // Redirect already authenticated users (pause briefly if user just registered so they see SMS/email welcome confirmation)
+  // After Sign In → always take the user to the main storefront page (/).
+  // Only after Sign Up (via handleFinishWelcome) do we send them to their dashboard (/account).
   useEffect(() => {
     if (isAuthenticated && user && !justRegistered) {
       const from = (location.state as { from?: string } | null)?.from;
       const isPrivileged = user.role === "admin" || user.role === "seller";
-      if (from && (from !== "/admin" || isPrivileged)) {
+      if (from && from !== "/signin" && from !== "/login" && (from !== "/admin" || isPrivileged)) {
         navigate(from, { replace: true });
-      } else if (isPrivileged) {
-        navigate("/admin", { replace: true });
       } else {
-        navigate("/account", { replace: true });
+        navigate("/", { replace: true });
       }
     }
   }, [isAuthenticated, user, navigate, location.state, justRegistered]);

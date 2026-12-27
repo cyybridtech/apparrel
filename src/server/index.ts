@@ -1300,8 +1300,41 @@ app.get("/api/seller/analytics", requireAdminOrSeller, (req: Request, res: Respo
   });
 });
 
-// Super Admin Overview
-app.get("/api/admin/overview", requireAdmin, (_req: Request, res: Response) => {
+// Super Admin Overview (reads live TiDB Cloud sellers & catalog_products)
+app.get("/api/admin/overview", requireAdmin, async (_req: Request, res: Response) => {
+  const allProducts = await loadAllProducts();
+  let dbSellers: StoredSeller[] = [];
+  if (pool) {
+    try {
+      const [sRows]: any = await pool.execute(`SELECT * FROM sellers ORDER BY id ASC`);
+      dbSellers = (sRows || []).map((s: any) => ({
+        id: Number(s.id),
+        memberNumber: Number(s.member_number || s.id),
+        name: String(s.name || "Seller"),
+        email: String(s.email || ""),
+        phone: String(s.phone || ""),
+        storeName: String(s.store_name || "Store"),
+        storeSlug: String(s.store_slug || `store-${s.id}`),
+        categorySpecialty: String(s.category_specialty || "General"),
+        memberRole: String(s.member_role || "Seller"),
+        paystackSubaccount: String(s.paystack_subaccount || ""),
+        commissionRate: Number(s.commission_rate ?? 0.05),
+        payoutBank: String(s.payout_bank || "MTN Mobile Money"),
+        payoutAccount: String(s.payout_account || ""),
+        balanceCents: Number(s.balance_cents || 0),
+        totalPaidCents: Number(s.total_paid_cents || 0),
+        status: (s.status || "active") as StoredSeller["status"],
+        avatar: String(s.avatar || ""),
+        bio: String(s.bio || ""),
+        createdAt: s.created_at ? new Date(s.created_at).toISOString() : new Date().toISOString(),
+        updatedAt: s.updated_at ? new Date(s.updated_at).toISOString() : new Date().toISOString(),
+      }));
+    } catch (err) {
+      console.error("Failed to load sellers for overview:", (err as any)?.code || (err as any)?.message);
+    }
+  }
+  const activeSellers = dbSellers.length > 0 ? dbSellers : memorySellers;
+
   let totalGmvCents = 0;
   let totalPlatformRevenueCents = 0;
   let totalItemsSold = 0;
@@ -1314,8 +1347,8 @@ app.get("/api/admin/overview", requireAdmin, (_req: Request, res: Response) => {
     });
   });
 
-  const sellerStats = memorySellers.map((s) => {
-    const sProds = memoryProducts.filter((p) => p.sellerId === s.id);
+  const sellerStats = activeSellers.map((s) => {
+    const sProds = allProducts.filter((p) => p.sellerId === s.id);
     const sOrders = memoryOrders.filter((o) => o.items.some((i) => i.sellerId === s.id));
     let sGmv = 0;
     sOrders.forEach((o) => {
@@ -1349,8 +1382,8 @@ app.get("/api/admin/overview", requireAdmin, (_req: Request, res: Response) => {
       totalGmvCents,
       totalPlatformRevenueCents,
       totalOrdersCount: memoryOrders.length,
-      totalProductsCount: memoryProducts.length,
-      totalSellersCount: memorySellers.length,
+      totalProductsCount: allProducts.length,
+      totalSellersCount: activeSellers.length,
       totalItemsSold,
       sellerStats,
     },
@@ -1400,12 +1433,48 @@ app.post("/api/admin/sellers/:id/payout", requireAdmin, (req: Request, res: Resp
 
 // ─── Super Admin Team & Sellers Management ─────────────────────
 
-// Get all team members & sellers with account credentials summary
-app.get("/api/admin/team", requireAdmin, (_req: Request, res: Response) => {
+// Get all team members & sellers (reads live TiDB Cloud sellers table)
+app.get("/api/admin/team", requireAdmin, async (_req: Request, res: Response) => {
   try {
+    const allProducts = await loadAllProducts();
+    if (pool) {
+      const [sRows]: any = await pool.execute(`SELECT * FROM sellers ORDER BY id ASC`);
+      const teamList = (sRows || []).map((s: any) => {
+        const sid = Number(s.id);
+        const productCount = allProducts.filter((p) => p.sellerId === sid).length;
+        const orderCount = memoryOrders.filter((o) => o.items.some((i) => i.sellerId === sid)).length;
+        return {
+          id: sid,
+          memberNumber: Number(s.member_number || sid),
+          username: String(s.name || "seller").toLowerCase().replace(/\s+/g, "."),
+          name: String(s.name || "Seller"),
+          email: String(s.email || ""),
+          phone: String(s.phone || ""),
+          storeName: String(s.store_name || "Store"),
+          storeSlug: String(s.store_slug || `store-${sid}`),
+          categorySpecialty: String(s.category_specialty || "General"),
+          memberRole: String(s.member_role || "Seller"),
+          paystackSubaccount: String(s.paystack_subaccount || ""),
+          commissionRate: Number(s.commission_rate ?? 0.05),
+          payoutBank: String(s.payout_bank || "MTN Mobile Money"),
+          payoutAccount: String(s.payout_account || ""),
+          balanceCents: Number(s.balance_cents || 0),
+          totalPaidCents: Number(s.total_paid_cents || 0),
+          status: String(s.status || "active"),
+          avatar: String(s.avatar || ""),
+          bio: String(s.bio || ""),
+          userRole: "seller",
+          hasActiveLogin: true,
+          productCount,
+          orderCount,
+        };
+      });
+      return res.json({ success: true, team: teamList });
+    }
+
     const teamList = memorySellers.map((seller) => {
       const userAccount = memoryUsers.find((u) => u.sellerId === seller.id || (u.email.toLowerCase() === seller.email.toLowerCase() && u.role === "seller"));
-      const productCount = memoryProducts.filter((p) => p.sellerId === seller.id).length;
+      const productCount = allProducts.filter((p) => p.sellerId === seller.id).length;
       const orderCount = memoryOrders.filter((o) => o.items.some((i) => i.sellerId === seller.id)).length;
 
       return {

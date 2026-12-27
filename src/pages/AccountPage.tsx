@@ -25,7 +25,7 @@ import { formatDateTime } from "../lib/utils";
 import { GHANA_REGIONS, getCitiesForRegion, isValidGhanaDigitalAddress } from "../lib/ghanaLocations";
 
 export function AccountPage() {
-  const { user, isAuthenticated, logout, openAuthModal, addAddress, removeAddress, setDefaultAddress } = useAuth();
+  const { user, isAuthenticated, logout, updateProfile, addAddress, removeAddress, setDefaultAddress } = useAuth();
   const { formatPrice } = useCurrency();
   const navigate = useNavigate();
 
@@ -33,6 +33,45 @@ export function AccountPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [isAddAddressOpen, setIsAddAddressOpen] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    firstName: "",
+    otherName: "",
+    email: "",
+    phone: "",
+    region: "Greater Accra",
+    city: "Accra",
+  });
+  const [profileSaved, setProfileSaved] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    const parts = (user.name || "").trim().split(/\s+/);
+    const region = user.region && GHANA_REGIONS.includes(user.region) ? user.region : "Greater Accra";
+    const cities = getCitiesForRegion(region);
+    setProfileForm({
+      firstName: parts[0] || "",
+      otherName: parts.slice(1).join(" "),
+      email: user.email || "",
+      phone: user.phone || "",
+      region,
+      city: user.city && cities.includes(user.city) ? user.city : cities[0] || "Accra",
+    });
+  }, [user]);
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    const combinedName = `${profileForm.firstName.trim()} ${profileForm.otherName.trim()}`.trim();
+    if (combinedName.length < 2) return;
+    updateProfile({
+      name: combinedName,
+      email: profileForm.email.trim(),
+      phone: profileForm.phone.trim(),
+      region: profileForm.region,
+      city: profileForm.city,
+    });
+    setProfileSaved(true);
+    window.setTimeout(() => setProfileSaved(false), 3000);
+  };
   const [newAddress, setNewAddress] = useState({
     label: "Home",
     recipientName: "",
@@ -666,48 +705,152 @@ export function AccountPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 3: PROFILE DETAILS */}
+      {/* TAB 3: PROFILE & SETTINGS (Interactive) */}
       {/* ========================================================================= */}
       {activeTab === "profile" && (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-10 shadow-sm space-y-6">
-          <div className="max-w-2xl space-y-1">
-            <h3 className="text-xl font-black font-heading text-slate-950">
-              Personal Information & Security
-            </h3>
-            <p className="text-xs text-slate-500">
-              Your contact and account credentials registered on Cyybrid Technology Marketplace.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
-                Full Legal Name
-              </span>
-              <p className="text-sm font-bold text-slate-900">{user.name}</p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+            <div className="space-y-1">
+              <h3 className="text-xl font-black font-heading text-slate-950">
+                Profile &amp; Account Settings
+              </h3>
+              <p className="text-xs text-slate-500">
+                Update your personal information, phone number, and default Ghana delivery region.
+              </p>
             </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
-                Email Address
+            <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-mono font-bold text-slate-900">
+              <span>@{user.username || user.name.toLowerCase().replace(/\s+/g, ".")}</span>
+              <span className="text-[10px] font-sans font-bold uppercase text-slate-400">
+                · {user.role}
               </span>
-              <p className="text-sm font-bold text-slate-900">{user.email}</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
-                Phone Contact
-              </span>
-              <p className="text-sm font-bold text-slate-900">{user.phone || "Not specified"}</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
-                Account Role
-              </span>
-              <p className="text-sm font-bold text-slate-900 capitalize">{user.role}</p>
             </div>
           </div>
+
+          <form onSubmit={handleSaveProfile} className="space-y-5 max-w-3xl">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  First Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={profileForm.firstName}
+                  onChange={(e) => setProfileForm({ ...profileForm, firstName: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Other Name(s)
+                </label>
+                <input
+                  type="text"
+                  value={profileForm.otherName}
+                  onChange={(e) => setProfileForm({ ...profileForm, otherName: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Phone Number <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={profileForm.phone}
+                  onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                  placeholder="+233 24 000 0000"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Email Address <span className="text-slate-400 font-normal normal-case">(Optional)</span>
+                </label>
+                <input
+                  type="email"
+                  value={profileForm.email}
+                  onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
+                  placeholder="you@example.com"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Default Region
+                </label>
+                <select
+                  value={profileForm.region}
+                  onChange={(e) => {
+                    const nextRegion = e.target.value;
+                    const cities = getCitiesForRegion(nextRegion);
+                    setProfileForm({
+                      ...profileForm,
+                      region: nextRegion,
+                      city: cities[0] || "",
+                    });
+                  }}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                >
+                  {GHANA_REGIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Default City / Town
+                </label>
+                <select
+                  value={profileForm.city}
+                  onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                >
+                  {getCitiesForRegion(profileForm.region).map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+              <div className="flex items-center gap-2 text-xs text-emerald-700 font-semibold">
+                {profileSaved && (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Changes saved to your profile.</span>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3">
+                {(user.role === "admin" || user.role === "seller") && (
+                  <Link
+                    to="/admin"
+                    className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 hover:border-black"
+                  >
+                    Open Workspace
+                  </Link>
+                )}
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-black hover:bg-neutral-800 text-white text-xs font-bold transition-colors"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
     </div>
