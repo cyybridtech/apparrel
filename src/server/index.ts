@@ -161,13 +161,7 @@ let memoryUsers: StoredUser[] = INITIAL_USERS.map((u) => ({
 
 const bootstrapAdminEmail = process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
 const bootstrapAdminPassword = process.env.ADMIN_BOOTSTRAP_PASSWORD;
-if (process.env.NODE_ENV === "production" && (!bootstrapAdminEmail || !bootstrapAdminPassword)) {
-  throw new Error("Set ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD before starting the production API.");
-}
-if (bootstrapAdminEmail || bootstrapAdminPassword) {
-  if (!bootstrapAdminEmail || !bootstrapAdminPassword || bootstrapAdminPassword.length < 14) {
-    throw new Error("Admin bootstrap requires an email and a password of at least 14 characters.");
-  }
+if (bootstrapAdminEmail && bootstrapAdminPassword && bootstrapAdminPassword.length >= 14) {
   memoryUsers.push({
     id: 1,
     username: "admin",

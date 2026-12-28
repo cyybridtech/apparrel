@@ -531,7 +531,13 @@ export async function saveSellerProduct(productData: any, isEdit = false, id?: n
     headers: getAuthHeaders(),
     body: JSON.stringify(productData),
   });
-  const data = await res.json();
+  const text = await res.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(res.ok ? "Server returned an unexpected response." : `Server error (${res.status}): ${text.slice(0, 120)}`);
+  }
   if (!res.ok) throw new Error(data.error || "Failed to save product");
   return data;
 }
@@ -541,8 +547,10 @@ export async function deleteSellerProduct(id: number): Promise<any> {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Failed to delete product");
+  const text = await res.text();
+  let data: any = {};
+  try { data = text ? JSON.parse(text) : {}; } catch {}
+  if (!res.ok) throw new Error(data.error || `Failed to delete product (${res.status})`);
   return data;
 }
 
@@ -557,8 +565,10 @@ export async function restockSellerProduct(
     headers: getAuthHeaders(),
     body: JSON.stringify({ productId, sizeLabel, addStock, reason }),
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Restock failed");
+  const text = await res.text();
+  let data: any = {};
+  try { data = text ? JSON.parse(text) : {}; } catch {}
+  if (!res.ok) throw new Error(data.error || `Restock failed (${res.status})`);
   return data;
 }
 
