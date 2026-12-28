@@ -49,6 +49,7 @@ import {
   LayoutDashboard,
   Menu,
   User as UserIcon,
+  Upload,
 } from "lucide-react";
 import {
   fetchSellerProducts,
@@ -181,6 +182,51 @@ export function AdminPortalPage() {
   const [formImages, setFormImages] = useState<string[]>([
     "https://images.unsplash.com/photo-1552346154-21d32810aba3?q=80&w=1000",
   ]);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [imageUploading, setImageUploading] = useState(false);
+
+  const handleLocalImageUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setImageUploading(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of Array.from(files).slice(0, 5)) {
+        if (!file.type.startsWith("image/")) continue;
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error("Could not read file."));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error("Invalid image file."));
+            img.onload = () => {
+              const maxDim = 1000;
+              const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+              const w = Math.max(1, Math.round(img.width * scale));
+              const h = Math.max(1, Math.round(img.height * scale));
+              const canvas = document.createElement("canvas");
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d");
+              if (!ctx) return resolve(String(reader.result));
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL("image/jpeg", 0.82));
+            };
+            img.src = String(reader.result);
+          };
+          reader.readAsDataURL(file);
+        });
+        uploaded.push(dataUrl);
+      }
+      if (uploaded.length > 0) {
+        setFormImages((prev) => [...uploaded, ...prev.filter((u) => u && !u.startsWith("https://images.unsplash.com/photo-1552346154-21d32810aba3"))].slice(0, 6));
+        success("Image Uploaded", `${uploaded.length} photo${uploaded.length > 1 ? "s" : ""} ready to publish.`);
+      }
+    } catch (err: any) {
+      error("Upload Failed", err.message || "Could not process image.");
+    } finally {
+      setImageUploading(false);
+    }
+  };
   const [formSizes, setFormSizes] = useState<{ label: string; stock: number }[]>([
     { label: "Standard", stock: 15 },
   ]);
@@ -1222,19 +1268,47 @@ export function AdminPortalPage() {
           <div className="space-y-6 animate-fadeIn">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
-                <h2 className="font-heading font-bold text-xl text-slate-950">Team & Sellers Management</h2>
+                <h2 className="font-heading font-bold text-xl text-slate-950">Sellers &amp; Team Hub</h2>
                 <p className="text-xs text-slate-500">
-                  Add team members, assign category specialties, and provision seller credentials.
+                  Manage active seller stores, commissions, payout accounts, and login access.
                 </p>
               </div>
 
               <button
                 onClick={() => openAddTeamModal()}
-                className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 rounded-xl shadow-xs"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-black hover:bg-neutral-800 text-white text-xs font-bold transition-colors shadow-xs"
               >
-                <UserPlus className="w-4 h-4" />
-                <span>Add Team Member</span>
+                <UserPlus className="w-4 h-4 text-[#e5c675]" />
+                <span>Add Seller</span>
               </button>
+            </div>
+
+            {/* Live Sellers Summary Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Sellers</span>
+                <div className="text-2xl font-heading font-black font-mono text-slate-950 mt-1">
+                  {teamMembers.length}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Active Stores</span>
+                <div className="text-2xl font-heading font-black font-mono text-emerald-600 mt-1">
+                  {teamMembers.filter((m) => m.status === "active").length}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Suspended</span>
+                <div className="text-2xl font-heading font-black font-mono text-rose-600 mt-1">
+                  {teamMembers.filter((m) => m.status !== "active").length}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-4">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Products Listed</span>
+                <div className="text-2xl font-heading font-black font-mono text-slate-950 mt-1">
+                  {products.length}
+                </div>
+              </div>
             </div>
 
             {teamMembers.length === 0 ? (
@@ -2161,28 +2235,83 @@ export function AdminPortalPage() {
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Product Image URL <span className="text-rose-500">*</span>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="block font-bold text-slate-700">
+                    Product Photos <span className="text-rose-500">*</span>
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    Upload from device or paste URL (up to 6)
+                  </span>
+                </div>
+
+                {/* Local File Picker */}
+                <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-center cursor-pointer transition-colors hover:border-black hover:bg-neutral-50">
+                  <Upload className="w-5 h-5 text-slate-500" />
+                  <span className="text-xs font-bold text-slate-800">
+                    {imageUploading ? "Processing image..." : "Click to upload from your phone or computer"}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    JPG, PNG, or WebP · automatically optimized for fast loading
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={imageUploading}
+                    className="hidden"
+                    onChange={(e) => {
+                      handleLocalImageUpload(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
                 </label>
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden shrink-0">
-                    {formImages[0] ? (
-                      <img src={formImages[0]} alt="Preview" className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-slate-300">
-                        <ImageIcon className="w-5 h-5" />
+
+                {/* Preview Gallery */}
+                {formImages.filter(Boolean).length > 0 && (
+                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                    {formImages.filter(Boolean).map((imgUrl, idx) => (
+                      <div key={idx} className="group relative aspect-square rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
+                        <img src={imgUrl} alt={`Product ${idx + 1}`} className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => setFormImages(formImages.filter((_, i) => i !== idx))}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                          aria-label="Remove photo"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                        {idx === 0 && (
+                          <span className="absolute bottom-0 inset-x-0 bg-black/70 text-[9px] font-bold text-white text-center py-0.5">
+                            Cover
+                          </span>
+                        )}
                       </div>
-                    )}
+                    ))}
                   </div>
+                )}
+
+                {/* Optional Image URL Input */}
+                <div className="flex items-center gap-2">
                   <input
                     type="url"
-                    required
-                    value={formImages[0] || ""}
-                    onChange={(e) => setFormImages([e.target.value])}
-                    placeholder="https://images.unsplash.com/..."
-                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                    value={imageUrlInput}
+                    onChange={(e) => setImageUrlInput(e.target.value)}
+                    placeholder="Or paste an image URL (https://...)"
+                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:bg-white focus:outline-none focus:border-black"
                   />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = imageUrlInput.trim();
+                      if (!trimmed) return;
+                      setFormImages((prev) => [trimmed, ...prev.filter(Boolean)].slice(0, 6));
+                      setImageUrlInput("");
+                    }}
+                    className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 hover:border-black"
+                  >
+                    Add URL
+                  </button>
                 </div>
               </div>
 

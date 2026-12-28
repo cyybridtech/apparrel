@@ -413,27 +413,10 @@ export async function fetchProducts(params?: Record<string, string>): Promise<Pr
     const res = await fetch(`${API_BASE}/api/products${query ? `?${query}` : ""}`);
     if (res.ok) {
       const data = await res.json();
-      if (data.products && data.products.length) return data.products;
+      if (Array.isArray(data.products)) return data.products;
     }
   } catch {}
-
-  let results = [...FALLBACK_PRODUCTS];
-  if (params?.sellerId) {
-    results = results.filter((p) => p.sellerId === Number(params.sellerId));
-  }
-  if (params?.category && params.category !== "all") {
-    results = results.filter((p) => p.category.toLowerCase() === params.category.toLowerCase());
-  }
-  if (params?.search) {
-    const q = params.search.toLowerCase();
-    results = results.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q)
-    );
-  }
-  return results;
+  return [];
 }
 
 export async function fetchProductBySlug(
@@ -684,21 +667,17 @@ export interface TeamMember extends Seller {
 }
 
 export async function fetchAdminTeam(): Promise<TeamMember[]> {
-  try {
-    const res = await fetch(`${API_BASE}/api/admin/team`, {
-      headers: getAuthHeaders(),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data.team)) {
-        setPersistedTeam(data.team);
-        return data.team;
-      }
+  const res = await fetch(`${API_BASE}/api/admin/team`, {
+    headers: getAuthHeaders(),
+  });
+  if (res.ok) {
+    const data = await res.json();
+    if (Array.isArray(data.team)) {
+      setPersistedTeam(data.team);
+      return data.team;
     }
-  } catch {}
-
-  // Return persisted team or empty array
-  return getPersistedTeam();
+  }
+  return [];
 }
 
 export async function addAdminTeamMember(payload: any): Promise<any> {

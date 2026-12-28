@@ -63,8 +63,10 @@ export function HomePage() {
         const [cats, products] = await Promise.all([fetchCategories(), fetchProducts()]);
         if (!active) return;
         setCategories(cats.filter((category) => category.slug !== "all"));
-        setFeaturedProducts(products.filter((product) => product.isFeatured).slice(0, 5));
-        setTrendingProducts(products.filter((product) => product.isTrending).slice(0, 8));
+        const featured = products.filter((product) => product.isFeatured);
+        const trending = products.filter((product) => product.isTrending);
+        setFeaturedProducts((featured.length > 0 ? featured : products).slice(0, 5));
+        setTrendingProducts((trending.length > 0 ? trending : products).slice(0, 8));
       } catch (error) {
         console.error("Failed to load home data", error);
       } finally {

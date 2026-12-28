@@ -19,6 +19,7 @@ const PORT = Number(process.env.PORT) || 3001;
 app.use(cors());
 app.use(
   express.json({
+    limit: "10mb",
     verify: (req: any, _res, buf) => {
       req.rawBody = buf;
     },
@@ -579,28 +580,122 @@ app.get("/api/auth/me", authenticateSession, (req: Request, res: Response) => {
   });
 });
 
+// ─── Persistent Helpers (TiDB Cloud / MySQL) ───────────────────
+function mapSellerRow(s: any, allProducts: StoredProduct[] = []) {
+  const sid = Number(s.id);
+  const productCount = allProducts.filter((p) => p.sellerId === sid).length;
+  const orderCount = memoryOrders.filter((o) => o.items.some((i) => i.sellerId === sid)).length;
+  return {
+    id: sid,
+    memberNumber: Number(s.member_number || sid),
+    username: String(s.name || "seller").trim().toLowerCase().replace(/\s+/g, "."),
+    name: String(s.name || "Seller"),
+    email: String(s.email || ""),
+    phone: String(s.phone || ""),
+    storeName: String(s.store_name || "Store"),
+    storeSlug: String(s.store_slug || `store-${sid}`),
+    categorySpecialty: String(s.category_specialty || "General"),
+    memberRole: String(s.member_role || "Seller"),
+    paystackSubaccount: String(s.paystack_subaccount || ""),
+    commissionRate: Number(s.commission_rate ?? 0.05),
+    payoutBank: String(s.payout_bank || "MTN Mobile Money"),
+    payoutAccount: String(s.payout_account || ""),
+    balanceCents: Number(s.balance_cents || 0),
+    totalPaidCents: Number(s.total_paid_cents || 0),
+    status: String(s.status || "active") as StoredSeller["status"],
+    avatar: String(s.avatar || ""),
+    bio: String(s.bio || ""),
+    createdAt: s.created_at ? new Date(s.created_at).toISOString() : new Date().toISOString(),
+    updatedAt: s.updated_at ? new Date(s.updated_at).toISOString() : new Date().toISOString(),
+    userRole: "seller",
+    hasActiveLogin: true,
+    productCount,
+    orderCount,
+  };
+}
+
+async function loadAllSellers(allProducts: StoredProduct[] = []) {
+  if (pool) {
+    try {
+      const [sRows]: any = await pool.execute(`SELECT * FROM sellers ORDER BY id ASC`);
+      const sellers = (sRows || []).map((s: any) => mapSellerRow(s, allProducts));
+      // Reconcile any seller user rows that aren't linked in sellers yet
+      try {
+        const [uRows]: any = await pool.execute(
+          `SELECT id, name, email, phone, seller_id, created_at FROM users WHERE role = 'seller' ORDER BY id ASC`
+        );
+        for (const u of uRows || []) {
+          const email = String(u.email || "").toLowerCase();
+          const alreadyListed = sellers.some(
+            (s: any) =>
+              (u.seller_id != null && s.id === Number(u.seller_id)) ||
+              (email && s.email.toLowerCase() === email)
+          );
+          if (!alreadyListed) {
+            sellers.push({
+              id: Number(u.seller_id || 1000 + Number(u.id)),
+              memberNumber: sellers.length + 1,
+              username: String(u.name || "seller").trim().toLowerCase().replace(/\s+/g, "."),
+              name: String(u.name || "Seller"),
+              email: String(u.email || ""),
+              phone: String(u.phone || ""),
+              storeName: `${String(u.name || "Seller")}'s Store`,
+              storeSlug: String(u.name || "seller").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+              categorySpecialty: "General",
+              memberRole: "Seller",
+              paystackSubaccount: "",
+              commissionRate: 0.05,
+              payoutBank: "MTN Mobile Money",
+              payoutAccount: String(u.phone || ""),
+              balanceCents: 0,
+              totalPaidCents: 0,
+              status: "active",
+              avatar: "",
+              bio: "",
+              createdAt: u.created_at ? new Date(u.created_at).toISOString() : new Date().toISOString(),
+              updatedAt: u.created_at ? new Date(u.created_at).toISOString() : new Date().toISOString(),
+              userId: Number(u.id),
+              userRole: "seller",
+              hasActiveLogin: true,
+              productCount: 0,
+              orderCount: 0,
+            });
+          }
+        }
+      } catch {}
+      return sellers;
+    } catch (err) {
+      console.error("Failed to load sellers from DB:", (err as any)?.code || (err as any)?.message);
+    }
+  }
+  return memorySellers.map((s) => ({
+    ...s,
+    productCount: allProducts.filter((p) => p.sellerId === s.id).length,
+    orderCount: memoryOrders.filter((o) => o.items.some((i) => i.sellerId === s.id)).length,
+  }));
+}
+
 // ─── Public Catalog Endpoints ───────────────────────────────────
 
-// Categories
-app.get("/api/categories", (_req: Request, res: Response) => {
+// Categories (computed from live DB products so counts are always real)
+app.get("/api/categories", async (_req: Request, res: Response) => {
+  const allProducts = await loadAllProducts();
+  const approved = allProducts.filter((p) => p.approvalStatus === "approved" || !p.approvalStatus);
   const categoriesWithCounts = memoryCategories.map((cat) => {
     if (cat.slug === "all") {
-      return {
-        ...cat,
-        itemCount: memoryProducts.filter((p) => p.approvalStatus === "approved").length,
-      };
+      return { ...cat, itemCount: approved.length };
     }
-    const count = memoryProducts.filter(
-      (p) => p.category === cat.slug && p.approvalStatus === "approved"
-    ).length;
+    const count = approved.filter((p) => p.category === cat.slug).length;
     return { ...cat, itemCount: count };
   });
   res.json({ success: true, categories: categoriesWithCounts });
 });
 
 // Sellers
-app.get("/api/sellers", (_req: Request, res: Response) => {
-  const publicSellers = memorySellers.map((s) => ({
+app.get("/api/sellers", async (_req: Request, res: Response) => {
+  const allProducts = await loadAllProducts();
+  const sellers = await loadAllSellers(allProducts);
+  const publicSellers = sellers.map((s: any) => ({
     id: s.id,
     memberNumber: s.memberNumber,
     name: s.name,
@@ -610,7 +705,7 @@ app.get("/api/sellers", (_req: Request, res: Response) => {
     memberRole: s.memberRole,
     avatar: s.avatar,
     bio: s.bio,
-    productCount: memoryProducts.filter((p) => p.sellerId === s.id && p.approvalStatus === "approved").length,
+    productCount: s.productCount ?? 0,
     status: s.status,
   }));
   res.json({ success: true, sellers: publicSellers });
@@ -636,7 +731,7 @@ async function ensureCatalogTable(): Promise<boolean> {
           features_json TEXT NOT NULL,
           price_cents INT NOT NULL,
           compare_at_cents INT NULL,
-          images_json TEXT NOT NULL,
+          images_json LONGTEXT NOT NULL,
           colorway VARCHAR(150) NOT NULL DEFAULT 'Standard',
           rating DOUBLE NOT NULL DEFAULT 5.0,
           rating_count INT NOT NULL DEFAULT 1,
@@ -653,6 +748,10 @@ async function ensureCatalogTable(): Promise<boolean> {
           updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         )
       `);
+      // Ensure existing deployments can store local base64 image uploads without truncation
+      try {
+        await pool.execute(`ALTER TABLE catalog_products MODIFY COLUMN images_json LONGTEXT NOT NULL`);
+      } catch {}
     })().catch((err) => {
       catalogTableReady = null;
       throw err;
@@ -701,16 +800,17 @@ function mapCatalogRow(row: any): StoredProduct {
 }
 
 async function loadAllProducts(): Promise<StoredProduct[]> {
-  try {
-    if (await ensureCatalogTable()) {
-      const [rows]: any = await pool!.execute(
+  if (pool) {
+    try {
+      await ensureCatalogTable();
+      const [rows]: any = await pool.execute(
         `SELECT * FROM catalog_products ORDER BY id DESC`
       );
-      const dbProducts = (rows || []).map(mapCatalogRow);
-      return [...dbProducts, ...memoryProducts];
+      return (rows || []).map(mapCatalogRow);
+    } catch (err) {
+      console.error("Failed to read catalog_products:", (err as any)?.code || (err as any)?.message);
+      return [];
     }
-  } catch (err) {
-    console.error("Failed to read catalog_products:", (err as any)?.code || (err as any)?.message);
   }
   return memoryProducts;
 }
@@ -751,9 +851,10 @@ app.get("/api/products", async (req: Request, res: Response) => {
     );
   }
 
-  // Attach seller info
+  // Attach live seller info
+  const allSellers = await loadAllSellers(allProducts);
   const enriched = results.map((p) => {
-    const seller = memorySellers.find((s) => s.id === p.sellerId);
+    const seller = allSellers.find((s: any) => s.id === p.sellerId);
     return {
       ...p,
       sellerName: seller?.name,
@@ -1303,37 +1404,7 @@ app.get("/api/seller/analytics", requireAdminOrSeller, (req: Request, res: Respo
 // Super Admin Overview (reads live TiDB Cloud sellers & catalog_products)
 app.get("/api/admin/overview", requireAdmin, async (_req: Request, res: Response) => {
   const allProducts = await loadAllProducts();
-  let dbSellers: StoredSeller[] = [];
-  if (pool) {
-    try {
-      const [sRows]: any = await pool.execute(`SELECT * FROM sellers ORDER BY id ASC`);
-      dbSellers = (sRows || []).map((s: any) => ({
-        id: Number(s.id),
-        memberNumber: Number(s.member_number || s.id),
-        name: String(s.name || "Seller"),
-        email: String(s.email || ""),
-        phone: String(s.phone || ""),
-        storeName: String(s.store_name || "Store"),
-        storeSlug: String(s.store_slug || `store-${s.id}`),
-        categorySpecialty: String(s.category_specialty || "General"),
-        memberRole: String(s.member_role || "Seller"),
-        paystackSubaccount: String(s.paystack_subaccount || ""),
-        commissionRate: Number(s.commission_rate ?? 0.05),
-        payoutBank: String(s.payout_bank || "MTN Mobile Money"),
-        payoutAccount: String(s.payout_account || ""),
-        balanceCents: Number(s.balance_cents || 0),
-        totalPaidCents: Number(s.total_paid_cents || 0),
-        status: (s.status || "active") as StoredSeller["status"],
-        avatar: String(s.avatar || ""),
-        bio: String(s.bio || ""),
-        createdAt: s.created_at ? new Date(s.created_at).toISOString() : new Date().toISOString(),
-        updatedAt: s.updated_at ? new Date(s.updated_at).toISOString() : new Date().toISOString(),
-      }));
-    } catch (err) {
-      console.error("Failed to load sellers for overview:", (err as any)?.code || (err as any)?.message);
-    }
-  }
-  const activeSellers = dbSellers.length > 0 ? dbSellers : memorySellers;
+  const activeSellers = await loadAllSellers(allProducts);
 
   let totalGmvCents = 0;
   let totalPlatformRevenueCents = 0;
@@ -1347,7 +1418,7 @@ app.get("/api/admin/overview", requireAdmin, async (_req: Request, res: Response
     });
   });
 
-  const sellerStats = activeSellers.map((s) => {
+  const sellerStats = activeSellers.map((s: any) => {
     const sProds = allProducts.filter((p) => p.sellerId === s.id);
     const sOrders = memoryOrders.filter((o) => o.items.some((i) => i.sellerId === s.id));
     let sGmv = 0;
@@ -1433,68 +1504,19 @@ app.post("/api/admin/sellers/:id/payout", requireAdmin, (req: Request, res: Resp
 
 // ─── Super Admin Team & Sellers Management ─────────────────────
 
-// Get all team members & sellers (reads live TiDB Cloud sellers table)
+// Get all team members & sellers (reconciles live TiDB sellers & seller user accounts)
 app.get("/api/admin/team", requireAdmin, async (_req: Request, res: Response) => {
   try {
     const allProducts = await loadAllProducts();
-    if (pool) {
-      const [sRows]: any = await pool.execute(`SELECT * FROM sellers ORDER BY id ASC`);
-      const teamList = (sRows || []).map((s: any) => {
-        const sid = Number(s.id);
-        const productCount = allProducts.filter((p) => p.sellerId === sid).length;
-        const orderCount = memoryOrders.filter((o) => o.items.some((i) => i.sellerId === sid)).length;
-        return {
-          id: sid,
-          memberNumber: Number(s.member_number || sid),
-          username: String(s.name || "seller").toLowerCase().replace(/\s+/g, "."),
-          name: String(s.name || "Seller"),
-          email: String(s.email || ""),
-          phone: String(s.phone || ""),
-          storeName: String(s.store_name || "Store"),
-          storeSlug: String(s.store_slug || `store-${sid}`),
-          categorySpecialty: String(s.category_specialty || "General"),
-          memberRole: String(s.member_role || "Seller"),
-          paystackSubaccount: String(s.paystack_subaccount || ""),
-          commissionRate: Number(s.commission_rate ?? 0.05),
-          payoutBank: String(s.payout_bank || "MTN Mobile Money"),
-          payoutAccount: String(s.payout_account || ""),
-          balanceCents: Number(s.balance_cents || 0),
-          totalPaidCents: Number(s.total_paid_cents || 0),
-          status: String(s.status || "active"),
-          avatar: String(s.avatar || ""),
-          bio: String(s.bio || ""),
-          userRole: "seller",
-          hasActiveLogin: true,
-          productCount,
-          orderCount,
-        };
-      });
-      return res.json({ success: true, team: teamList });
-    }
-
-    const teamList = memorySellers.map((seller) => {
-      const userAccount = memoryUsers.find((u) => u.sellerId === seller.id || (u.email.toLowerCase() === seller.email.toLowerCase() && u.role === "seller"));
-      const productCount = allProducts.filter((p) => p.sellerId === seller.id).length;
-      const orderCount = memoryOrders.filter((o) => o.items.some((i) => i.sellerId === seller.id)).length;
-
-      return {
-        ...seller,
-        userId: userAccount?.id,
-        userRole: userAccount?.role || "seller",
-        hasActiveLogin: !!userAccount,
-        productCount,
-        orderCount,
-      };
-    });
-
+    const teamList = await loadAllSellers(allProducts);
     res.json({ success: true, team: teamList });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load team members" });
   }
 });
 
-// Add new team member / seller (provisions seller profile + login credentials with username as initial password)
-app.post("/api/admin/team", requireAdmin, (req: Request, res: Response) => {
+// Add new team member / seller (persists to TiDB sellers + users tables)
+app.post("/api/admin/team", requireAdmin, async (req: Request, res: Response) => {
   try {
     const session = (req as any).userSession;
     const {
@@ -1515,111 +1537,127 @@ app.post("/api/admin/team", requireAdmin, (req: Request, res: Response) => {
     } = req.body;
 
     if (!name || (!username && !email)) {
-      return res.status(400).json({ error: "Full Name and Username are required to add a team member." });
+      return res.status(400).json({ error: "Full Name and Username or Email are required to add a team member." });
     }
 
-    const cleanUsername = String(username || email.split("@")[0]).trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
-    const cleanEmail = email ? String(email).trim().toLowerCase() : `${cleanUsername}@cyybrid.internal`;
-    const temporaryPassword = crypto.randomBytes(24).toString("base64url");
+    const cleanName = String(name).trim();
+    const cleanUsername = String(username || String(email).split("@")[0])
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, "");
+    const cleanEmail = email
+      ? String(email).trim().toLowerCase()
+      : `${cleanUsername}@seller.cyybrid.local`;
+    const cleanPhone = String(phone || "").trim();
+    const cleanStoreName = String(storeName || `${cleanName}'s Store`).trim();
+    const storeSlug = `${cleanStoreName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${Date.now().toString(36).slice(-4)}`;
+    const numericCommission = Number(commissionRate) > 1 ? Number(commissionRate) / 100 : (Number(commissionRate) || 0.05);
+    const temporaryPassword = crypto.randomBytes(12).toString("base64url");
 
-    // Check if user or username already exists
-    const existingUser = memoryUsers.find(
-      (u) =>
-        u.email.toLowerCase() === cleanEmail ||
-        (u.username && u.username.toLowerCase() === cleanUsername)
-    );
-    if (existingUser) {
-      return res.status(409).json({ error: `Username "${cleanUsername}" is already in use by another team member.` });
+    if (pool) {
+      const [existingUsers]: any = await pool.execute(
+        `SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1`,
+        [cleanEmail]
+      );
+      if (existingUsers && existingUsers.length > 0) {
+        return res.status(409).json({ error: `Email "${cleanEmail}" is already in use.` });
+      }
+      const [sellerInsert]: any = await pool.execute(
+        `INSERT INTO sellers (
+          name, email, phone, store_name, store_slug, category_specialty,
+          member_role, commission_rate, payout_bank, payout_account, status, bio
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+        [
+          cleanName,
+          cleanEmail,
+          cleanPhone || "+233 24 000 0000",
+          cleanStoreName,
+          storeSlug,
+          categorySpecialty,
+          memberRole,
+          numericCommission,
+          payoutBank,
+          payoutAccount || cleanPhone,
+          bio || `Verified Cyybrid seller managing ${categorySpecialty}.`,
+        ]
+      );
+      const newSellerId = Number(sellerInsert.insertId);
+      const [userInsert]: any = await pool.execute(
+        `INSERT INTO users (name, email, phone, password_hash, role, seller_id, address, city, region)
+         VALUES (?, ?, ?, ?, 'seller', ?, ?, ?, ?)`,
+        [
+          cleanName,
+          cleanEmail,
+          cleanPhone,
+          hashPassword(temporaryPassword),
+          newSellerId,
+          address,
+          city,
+          region,
+        ]
+      );
+      const [sRows]: any = await pool.execute(`SELECT * FROM sellers WHERE id = ? LIMIT 1`, [newSellerId]);
+      const createdSeller = mapSellerRow(sRows[0], []);
+      addAuditLog(session.name, "admin", "Team Member Added", createdSeller.storeName, `Added ${cleanName} (${cleanEmail}) to TiDB.`);
+      return res.status(201).json({
+        success: true,
+        message: `Seller ${cleanName} created and saved. Share the one-time password securely.`,
+        temporaryPassword,
+        seller: createdSeller,
+        user: {
+          id: Number(userInsert.insertId),
+          username: cleanUsername,
+          name: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone,
+          role: "seller",
+          sellerId: newSellerId,
+          mustSetPassword: false,
+        },
+      });
     }
 
     const sellerId = memorySellers.length > 0 ? Math.max(...memorySellers.map((s) => s.id)) + 1 : 1;
-    const storeSlug = (storeName || name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-
     const newSeller: StoredSeller = {
       id: sellerId,
       memberNumber: memorySellers.length + 1,
       username: cleanUsername,
-      name: name.trim(),
+      name: cleanName,
       email: cleanEmail,
-      phone: phone?.trim() || "+233 24 000 0000",
-      storeName: storeName?.trim() || `${name.trim()}'s Boutique`,
+      phone: cleanPhone || "+233 24 000 0000",
+      storeName: cleanStoreName,
       storeSlug,
       categorySpecialty,
       memberRole,
-      paystackSubaccount: `ACCT_CYYBRID_${sellerId}_${Math.random().toString(36).substring(2, 6)}`,
-      commissionRate: Number(commissionRate) || 0.05,
-      payoutBank: payoutBank || "MTN Mobile Money",
-      payoutAccount: payoutAccount || phone || "0240000000",
+      paystackSubaccount: `ACCT_CYYBRID_${sellerId}`,
+      commissionRate: numericCommission,
+      payoutBank,
+      payoutAccount: payoutAccount || cleanPhone,
       balanceCents: 0,
       totalPaidCents: 0,
       status: "active",
-      avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=0f172a&color=f8fafc&bold=true`,
-      bio: bio || `Verified Cyybrid Technology team member managing ${categorySpecialty}.`,
+      avatar: "",
+      bio: bio || `Verified Cyybrid seller managing ${categorySpecialty}.`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-
     memorySellers.push(newSeller);
-
-    const newUser: StoredUser = {
-      id: memoryUsers.length > 0 ? Math.max(...memoryUsers.map((u) => u.id)) + 1 : 1,
-      username: cleanUsername,
-      name: name.trim(),
-      email: cleanEmail,
-      phone: phone?.trim() || "+233 24 000 0000",
-      passwordHash: hashPassword(temporaryPassword),
-      role: "seller",
-      sellerId,
-      mustSetPassword: true,
-      address,
-      city,
-      region,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    memoryUsers.push(newUser);
-
-    addAuditLog(
-      session.name,
-      "admin",
-      "Team Member Added",
-      newSeller.storeName,
-      `Super Admin added ${name} (Username: ${cleanUsername}) as ${memberRole}. First-time security setup required.`
-    );
-
     res.status(201).json({
       success: true,
-      message: `Team member ${name} created. Share the one-time password securely; it will not be shown again.`,
+      message: `Team member ${cleanName} created.`,
       temporaryPassword,
       seller: newSeller,
-      user: {
-        id: newUser.id,
-        username: newUser.username,
-        name: newUser.name,
-        email: newUser.email,
-        phone: newUser.phone,
-        role: newUser.role,
-        sellerId: newUser.sellerId,
-        mustSetPassword: true,
-      },
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to add team member" });
   }
 });
 
-// Update team member / seller
-app.put("/api/admin/team/:id", requireAdmin, (req: Request, res: Response) => {
+// Update team member / seller (persists to TiDB)
+app.put("/api/admin/team/:id", requireAdmin, async (req: Request, res: Response) => {
   try {
     const session = (req as any).userSession;
     const sellerId = Number(req.params.id);
-    const seller = memorySellers.find((s) => s.id === sellerId);
-
-    if (!seller) {
-      return res.status(404).json({ error: "Team member / seller not found" });
-    }
-
     const {
       name,
       phone,
@@ -1634,6 +1672,58 @@ app.put("/api/admin/team/:id", requireAdmin, (req: Request, res: Response) => {
       bio,
     } = req.body;
 
+    if (pool) {
+      const [rows]: any = await pool.execute(`SELECT * FROM sellers WHERE id = ? LIMIT 1`, [sellerId]);
+      if (!rows || rows.length === 0) {
+        return res.status(404).json({ error: "Team member / seller not found." });
+      }
+      const existing = rows[0];
+      const numericCommission =
+        commissionRate !== undefined
+          ? Number(commissionRate) > 1
+            ? Number(commissionRate) / 100
+            : Number(commissionRate)
+          : Number(existing.commission_rate ?? 0.05);
+      await pool.execute(
+        `UPDATE sellers
+         SET name = ?, phone = ?, store_name = ?, category_specialty = ?,
+             member_role = ?, commission_rate = ?, payout_bank = ?, payout_account = ?,
+             status = ?, bio = ?
+         WHERE id = ?`,
+        [
+          name ? String(name).trim() : existing.name,
+          phone !== undefined ? String(phone).trim() : existing.phone,
+          storeName ? String(storeName).trim() : existing.store_name,
+          categorySpecialty || existing.category_specialty,
+          memberRole || existing.member_role,
+          numericCommission,
+          payoutBank || existing.payout_bank,
+          payoutAccount !== undefined ? String(payoutAccount).trim() : existing.payout_account,
+          status || existing.status,
+          bio !== undefined ? String(bio) : existing.bio,
+          sellerId,
+        ]
+      );
+      if (name || phone) {
+        await pool.execute(
+          `UPDATE users SET name = COALESCE(?, name), phone = COALESCE(?, phone) WHERE seller_id = ?`,
+          [name ? String(name).trim() : null, phone !== undefined ? String(phone).trim() : null, sellerId]
+        );
+      }
+      if (typeof password === "string" && password.length >= 12) {
+        await pool.execute(
+          `UPDATE users SET password_hash = ? WHERE seller_id = ?`,
+          [hashPassword(password), sellerId]
+        );
+      }
+      const [updatedRows]: any = await pool.execute(`SELECT * FROM sellers WHERE id = ? LIMIT 1`, [sellerId]);
+      const updatedSeller = mapSellerRow(updatedRows[0], await loadAllProducts());
+      addAuditLog(session.name, "admin", "Team Member Updated", updatedSeller.storeName, `Updated profile for ${updatedSeller.name}.`);
+      return res.json({ success: true, message: `Seller ${updatedSeller.name} updated.`, seller: updatedSeller });
+    }
+
+    const seller = memorySellers.find((s) => s.id === sellerId);
+    if (!seller) return res.status(404).json({ error: "Team member / seller not found" });
     if (name) seller.name = name.trim();
     if (phone) seller.phone = phone.trim();
     if (storeName) seller.storeName = storeName.trim();
@@ -1644,58 +1734,33 @@ app.put("/api/admin/team/:id", requireAdmin, (req: Request, res: Response) => {
     if (payoutAccount) seller.payoutAccount = payoutAccount;
     if (status) seller.status = status;
     if (bio !== undefined) seller.bio = bio;
-    seller.updatedAt = new Date().toISOString();
-
-    // Sync with corresponding user account
-    const userAccount = memoryUsers.find((u) => u.sellerId === sellerId);
-    if (userAccount) {
-      if (name) userAccount.name = name.trim();
-      if (phone) userAccount.phone = phone.trim();
-      if (typeof password === "string" && password.length >= 12) {
-        userAccount.passwordHash = hashPassword(password);
-        userAccount.mustSetPassword = true;
-      }
-      userAccount.updatedAt = new Date().toISOString();
-    }
-
-    addAuditLog(
-      session.name,
-      "admin",
-      "Team Member Updated",
-      seller.storeName,
-      `Updated profile and settings for ${seller.name}.`
-    );
-
     res.json({ success: true, message: `Team member ${seller.name} updated.`, seller });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to update team member" });
   }
 });
 
-// Delete team member / seller
-app.delete("/api/admin/team/:id", requireAdmin, (req: Request, res: Response) => {
+// Delete team member / seller (persists to TiDB)
+app.delete("/api/admin/team/:id", requireAdmin, async (req: Request, res: Response) => {
   try {
     const session = (req as any).userSession;
     const sellerId = Number(req.params.id);
-    const idx = memorySellers.findIndex((s) => s.id === sellerId);
 
-    if (idx === -1) {
-      return res.status(404).json({ error: "Team member / seller not found" });
+    if (pool) {
+      const [rows]: any = await pool.execute(`SELECT id, name, store_name FROM sellers WHERE id = ? LIMIT 1`, [sellerId]);
+      if (!rows || rows.length === 0) {
+        return res.status(404).json({ error: "Team member / seller not found." });
+      }
+      await pool.execute(`DELETE FROM users WHERE seller_id = ? AND role = 'seller'`, [sellerId]);
+      await pool.execute(`DELETE FROM sellers WHERE id = ?`, [sellerId]);
+      addAuditLog(session.name, "admin", "Team Member Deleted", String(rows[0].store_name), `Removed ${rows[0].name} from database.`);
+      return res.json({ success: true, message: `Seller ${rows[0].name} removed successfully.` });
     }
 
+    const idx = memorySellers.findIndex((s) => s.id === sellerId);
+    if (idx === -1) return res.status(404).json({ error: "Team member / seller not found" });
     const removed = memorySellers.splice(idx, 1)[0];
-
-    // Remove user account
     memoryUsers = memoryUsers.filter((u) => u.sellerId !== sellerId);
-
-    addAuditLog(
-      session.name,
-      "admin",
-      "Team Member Deleted",
-      removed.storeName,
-      `Super Admin removed ${removed.name} from the team.`
-    );
-
     res.json({ success: true, message: `Team member ${removed.name} removed successfully.` });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to delete team member" });
