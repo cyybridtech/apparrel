@@ -175,6 +175,9 @@ export function HomePage() {
         onTouchEnd={handleTouchEnd}
       >
         <div className="relative mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
+          {loading ? (
+            <div className="aspect-[16/10] w-full animate-pulse rounded-xl bg-neutral-900 sm:aspect-[21/9] sm:max-h-[460px]" />
+          ) : (
           <div className="group relative overflow-hidden rounded-xl bg-neutral-950">
             {/* Smooth Sliding Track */}
             <div
@@ -248,6 +251,7 @@ export function HomePage() {
               </div>
             )}
           </div>
+          )}
         </div>
       </section>
 

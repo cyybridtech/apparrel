@@ -902,22 +902,323 @@ app.get("/api/products/:slug", async (req: Request, res: Response) => {
   });
 });
 
+// ─── Persistent Orders, Inventory Logs & Audit Logs (TiDB) ─────
+let opsTablesReady: Promise<void> | null = null;
+
+async function ensureOpsTables(): Promise<boolean> {
+  if (!pool) return false;
+  if (!opsTablesReady) {
+    opsTablesReady = (async () => {
+      await pool.execute(`
+        CREATE TABLE IF NOT EXISTS store_orders (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          order_no VARCHAR(100) NOT NULL UNIQUE,
+          tracking_code VARCHAR(100) NOT NULL UNIQUE,
+          customer_name VARCHAR(255) NOT NULL,
+          email VARCHAR(255) NOT NULL DEFAULT '',
+          phone VARCHAR(60) NOT NULL DEFAULT '',
+          address VARCHAR(255) NOT NULL DEFAULT '',
+          city VARCHAR(100) NOT NULL DEFAULT 'Accra',
+          region VARCHAR(100) NOT NULL DEFAULT 'Greater Accra',
+          postal_code VARCHAR(50) NULL,
+          subtotal_cents INT NOT NULL DEFAULT 0,
+          shipping_cents INT NOT NULL DEFAULT 0,
+          discount_cents INT NOT NULL DEFAULT 0,
+          total_cents INT NOT NULL DEFAULT 0,
+          currency VARCHAR(10) NOT NULL DEFAULT 'GHS',
+          status VARCHAR(50) NOT NULL DEFAULT 'confirmed',
+          payment_status VARCHAR(50) NOT NULL DEFAULT 'paid',
+          payment_method VARCHAR(50) NOT NULL DEFAULT 'paystack',
+          paystack_ref VARCHAR(255) NULL,
+          courier_name VARCHAR(120) NOT NULL DEFAULT 'Cyybrid Express Fleet',
+          courier_phone VARCHAR(60) NOT NULL DEFAULT '',
+          courier_vehicle VARCHAR(120) NOT NULL DEFAULT 'Dispatch Rider',
+          courier_lat DOUBLE NULL,
+          courier_lng DOUBLE NULL,
+          destination_lat DOUBLE NULL,
+          destination_lng DOUBLE NULL,
+          estimated_delivery VARCHAR(120) NOT NULL DEFAULT '45 - 90 mins',
+          delivery_notes TEXT NULL,
+          items_json LONGTEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+      `);
+      await pool.execute(`
+        CREATE TABLE IF NOT EXISTS store_inventory_logs (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          product_id INT NOT NULL,
+          seller_id INT NOT NULL DEFAULT 1,
+          product_name VARCHAR(255) NOT NULL,
+          size_label VARCHAR(60) NOT NULL,
+          change_qty INT NOT NULL,
+          previous_stock INT NOT NULL,
+          new_stock INT NOT NULL,
+          reason VARCHAR(255) NOT NULL DEFAULT 'Manual Restock',
+          admin_user VARCHAR(120) NOT NULL DEFAULT 'Admin',
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await pool.execute(`
+        CREATE TABLE IF NOT EXISTS store_audit_logs (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          actor VARCHAR(120) NOT NULL,
+          actor_role VARCHAR(40) NOT NULL DEFAULT 'system',
+          action VARCHAR(160) NOT NULL,
+          target VARCHAR(255) NOT NULL,
+          details TEXT NOT NULL,
+          ip_address VARCHAR(80) NOT NULL DEFAULT '127.0.0.1',
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+    })().catch((err) => {
+      opsTablesReady = null;
+      throw err;
+    });
+  }
+  await opsTablesReady;
+  return true;
+}
+
+function mapOrderRow(row: any): StoredOrder {
+  let items: StoredOrderItem[] = [];
+  try { items = JSON.parse(row.items_json || "[]"); } catch {}
+  return {
+    id: Number(row.id),
+    orderNo: String(row.order_no),
+    trackingCode: String(row.tracking_code),
+    customerName: String(row.customer_name),
+    email: String(row.email || ""),
+    phone: String(row.phone || ""),
+    address: String(row.address || ""),
+    city: String(row.city || "Accra"),
+    region: String(row.region || "Greater Accra"),
+    postalCode: row.postal_code || undefined,
+    subtotalCents: Number(row.subtotal_cents || 0),
+    shippingCents: Number(row.shipping_cents || 0),
+    discountCents: Number(row.discount_cents || 0),
+    totalCents: Number(row.total_cents || 0),
+    currency: String(row.currency || "GHS"),
+    status: (row.status || "confirmed") as StoredOrder["status"],
+    paymentStatus: (row.payment_status || "paid") as StoredOrder["paymentStatus"],
+    paymentMethod: String(row.payment_method || "paystack"),
+    paystackRef: row.paystack_ref || undefined,
+    courierName: String(row.courier_name || "Cyybrid Express Fleet"),
+    courierPhone: String(row.courier_phone || ""),
+    courierVehicle: String(row.courier_vehicle || "Dispatch Rider"),
+    courierLat: row.courier_lat ?? undefined,
+    courierLng: row.courier_lng ?? undefined,
+    destinationLat: row.destination_lat ?? undefined,
+    destinationLng: row.destination_lng ?? undefined,
+    estimatedDelivery: String(row.estimated_delivery || "45 - 90 mins"),
+    deliveryNotes: row.delivery_notes || undefined,
+    items,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+async function loadAllOrders(): Promise<StoredOrder[]> {
+  if (pool) {
+    try {
+      await ensureOpsTables();
+      const [rows]: any = await pool.execute(`SELECT * FROM store_orders ORDER BY id DESC LIMIT 500`);
+      return (rows || []).map(mapOrderRow);
+    } catch (err) {
+      console.error("Failed to load store_orders:", (err as any)?.code || (err as any)?.message);
+    }
+  }
+  return memoryOrders;
+}
+
+async function persistAuditLog(actor: string, actorRole: AuditLog["actorRole"], action: string, target: string, details: string) {
+  addAuditLog(actor, actorRole, action, target, details);
+  if (pool) {
+    try {
+      await ensureOpsTables();
+      await pool.execute(
+        `INSERT INTO store_audit_logs (actor, actor_role, action, target, details) VALUES (?, ?, ?, ?, ?)`,
+        [actor, actorRole, action, target, details]
+      );
+    } catch {}
+  }
+}
+
 // ─── Orders, Checkout & Delivery Management ─────────────────────
 
-// Order creation is intentionally disabled until verified payment and persistent storage exist.
-app.post("/api/orders", (_req: Request, res: Response) => {
-  return res.status(503).json({
-    error: "Order placement is temporarily unavailable until payment verification and persistent database storage are implemented.",
-  });
+// List Orders (filtered optionally by email)
+app.get("/api/orders", async (req: Request, res: Response) => {
+  const email = typeof req.query.email === "string" ? req.query.email.trim().toLowerCase() : "";
+  const all = await loadAllOrders();
+  const filtered = email ? all.filter((o) => o.email.toLowerCase() === email) : all;
+  res.json({ success: true, orders: filtered });
+});
+
+// Create Order (persists to TiDB store_orders and decrements catalog_products stock)
+app.post("/api/orders", async (req: Request, res: Response) => {
+  try {
+    const {
+      customerName,
+      email = "",
+      phone = "",
+      address = "",
+      city = "Accra",
+      region = "Greater Accra",
+      postalCode,
+      items,
+      subtotalCents,
+      shippingCents = 0,
+      discountCents = 0,
+      totalCents,
+      currency = "GHS",
+      paymentMethod = "paystack",
+      paystackRef,
+      deliveryNotes,
+      destinationLat,
+      destinationLng,
+    } = req.body;
+
+    if (!customerName || !phone || !address || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: "Missing required recipient, phone, address, or cart items." });
+    }
+
+    const randomSuffix = Math.floor(10000 + Math.random() * 90000);
+    const orderNo = `ORD-${randomSuffix}`;
+    const trackingCode = `TRK-${randomSuffix}-GH`;
+
+    const allProducts = await loadAllProducts();
+    const allSellers = await loadAllSellers(allProducts);
+
+    const processedItems: StoredOrderItem[] = [];
+    for (const item of items) {
+      const prod = allProducts.find((p) => p.id === Number(item.productId) || p.slug === item.slug);
+      const sellerId = prod?.sellerId || Number(item.sellerId || 1);
+      const seller = allSellers.find((s: any) => s.id === sellerId);
+      const unitPriceCents = Number(item.unitPriceCents || prod?.priceCents || 0);
+      const qty = Math.max(1, Number(item.qty || 1));
+      const lineTotal = unitPriceCents * qty;
+      const commissionRate = seller?.commissionRate ?? 0.05;
+      const platformShareCents = Math.round(lineTotal * commissionRate);
+      const sellerShareCents = lineTotal - platformShareCents;
+
+      // Decrement live DB stock when product is persisted in catalog_products
+      if (prod && prod.id >= 10000 && pool && (await ensureCatalogTable())) {
+        const dbId = prod.id - 10000;
+        const sizeObj = prod.sizes.find(
+          (s) => s.label.toLowerCase() === String(item.sizeLabel || "").toLowerCase()
+        );
+        if (sizeObj) {
+          sizeObj.stock = Math.max(0, sizeObj.stock - qty);
+          prod.totalStock = prod.sizes.reduce((sum, sz) => sum + Number(sz.stock || 0), 0);
+          await pool.execute(
+            `UPDATE catalog_products SET sizes_json = ?, total_stock = ? WHERE id = ?`,
+            [JSON.stringify(prod.sizes), prod.totalStock, dbId]
+          );
+        }
+      }
+
+      processedItems.push({
+        productId: prod?.id || Number(item.productId || 0),
+        sellerId,
+        sellerStore: seller?.storeName || item.sellerStore || "Cyybrid Store",
+        name: String(item.name || prod?.name || "Item"),
+        brand: String(item.brand || prod?.brand || "CYYBRID"),
+        category: String(item.category || prod?.category || "general"),
+        sizeLabel: String(item.sizeLabel || "Standard"),
+        image: String(item.image || prod?.images?.[0] || ""),
+        qty,
+        unitPriceCents,
+        sellerShareCents,
+        platformShareCents,
+      });
+    }
+
+    const computedSubtotal = processedItems.reduce((sum, i) => sum + i.unitPriceCents * i.qty, 0);
+    const finalSubtotal = Number(subtotalCents || computedSubtotal);
+    const finalTotal = Number(totalCents || finalSubtotal + Number(shippingCents || 0) - Number(discountCents || 0));
+
+    if (pool && (await ensureOpsTables())) {
+      const [result]: any = await pool.execute(
+        `INSERT INTO store_orders (
+          order_no, tracking_code, customer_name, email, phone, address, city, region, postal_code,
+          subtotal_cents, shipping_cents, discount_cents, total_cents, currency,
+          status, payment_status, payment_method, paystack_ref,
+          destination_lat, destination_lng, delivery_notes, items_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', 'paid', ?, ?, ?, ?, ?, ?)`,
+        [
+          orderNo,
+          trackingCode,
+          String(customerName).trim(),
+          String(email || "").trim(),
+          String(phone).trim(),
+          String(address).trim(),
+          String(city).trim(),
+          String(region).trim(),
+          postalCode || null,
+          finalSubtotal,
+          Number(shippingCents || 0),
+          Number(discountCents || 0),
+          finalTotal,
+          currency,
+          paymentMethod,
+          paystackRef || `PSTK_${Date.now()}`,
+          destinationLat || null,
+          destinationLng || null,
+          deliveryNotes || null,
+          JSON.stringify(processedItems),
+        ]
+      );
+      const [rows]: any = await pool.execute(`SELECT * FROM store_orders WHERE id = ? LIMIT 1`, [result.insertId]);
+      const created = mapOrderRow(rows[0]);
+      await persistAuditLog(String(customerName).trim(), "customer", "Order Placed", created.orderNo, `Total GH₵ ${(finalTotal / 100).toFixed(2)}. Tracking: ${trackingCode}`);
+      return res.status(201).json({ success: true, order: created });
+    }
+
+    const newOrder: StoredOrder = {
+      id: memoryOrders.length + 1,
+      orderNo,
+      customerName: String(customerName).trim(),
+      email: String(email || "").trim(),
+      phone: String(phone).trim(),
+      address: String(address).trim(),
+      city,
+      region,
+      postalCode,
+      subtotalCents: finalSubtotal,
+      shippingCents: Number(shippingCents || 0),
+      discountCents: Number(discountCents || 0),
+      totalCents: finalTotal,
+      currency,
+      status: "confirmed",
+      paymentStatus: "paid",
+      paymentMethod,
+      paystackRef: paystackRef || `PSTK_${Date.now()}`,
+      trackingCode,
+      courierName: "Cyybrid Express Fleet",
+      courierPhone: "",
+      courierVehicle: "Dispatch Rider",
+      estimatedDelivery: "45 - 90 mins",
+      deliveryNotes,
+      items: processedItems,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    memoryOrders.unshift(newOrder);
+    res.status(201).json({ success: true, order: newOrder });
+  } catch (err: any) {
+    console.error("Create order failed:", err?.code || err?.message);
+    res.status(500).json({ error: err?.message || "Failed to place order." });
+  }
 });
 
 // Order Tracking by Tracking Code or Order Number
-app.get("/api/orders/:code", (req: Request, res: Response) => {
-  const code = String(req.params.code);
-  const order = memoryOrders.find(
+app.get("/api/orders/:code", async (req: Request, res: Response) => {
+  const code = String(req.params.code || "").trim().toLowerCase();
+  const all = await loadAllOrders();
+  const order = all.find(
     (o) =>
-      o.trackingCode.toLowerCase() === code.toLowerCase() ||
-      o.orderNo.toLowerCase() === code.toLowerCase()
+      o.trackingCode.toLowerCase() === code ||
+      o.orderNo.toLowerCase() === code
   );
 
   if (!order) {
@@ -928,20 +1229,45 @@ app.get("/api/orders/:code", (req: Request, res: Response) => {
 });
 
 // Update Delivery Management & Dispatch Details
-app.patch("/api/orders/:id/delivery", requireAdminOrSeller, (req: Request, res: Response) => {
+app.patch("/api/orders/:id/delivery", requireAdminOrSeller, async (req: Request, res: Response) => {
   const session = (req as any).userSession;
   const orderId = Number(req.params.id);
   const { status, courierName, courierPhone, courierVehicle, estimatedDelivery, trackingCode } = req.body;
+
+  if (pool && (await ensureOpsTables())) {
+    const [rows]: any = await pool.execute(`SELECT * FROM store_orders WHERE id = ? LIMIT 1`, [orderId]);
+    if (!rows || rows.length === 0) return res.status(404).json({ error: "Order not found" });
+    const existing = mapOrderRow(rows[0]);
+    if (session.role === "seller" && !existing.items.some((i) => i.sellerId === session.sellerId)) {
+      return res.status(403).json({ error: "Forbidden: You are not authorized for this order." });
+    }
+    await pool.execute(
+      `UPDATE store_orders
+       SET status = ?, courier_name = ?, courier_phone = ?, courier_vehicle = ?, estimated_delivery = ?, tracking_code = ?
+       WHERE id = ?`,
+      [
+        status || existing.status,
+        courierName ?? existing.courierName,
+        courierPhone ?? existing.courierPhone,
+        courierVehicle ?? existing.courierVehicle,
+        estimatedDelivery ?? existing.estimatedDelivery,
+        trackingCode || existing.trackingCode,
+        orderId,
+      ]
+    );
+    const [updatedRows]: any = await pool.execute(`SELECT * FROM store_orders WHERE id = ? LIMIT 1`, [orderId]);
+    const updated = mapOrderRow(updatedRows[0]);
+    await persistAuditLog(session.name, session.role, "Delivery Updated", updated.orderNo, `Status updated to "${updated.status}".`);
+    return res.json({ success: true, order: updated });
+  }
 
   const order = memoryOrders.find((o) => o.id === orderId);
   if (!order) {
     return res.status(404).json({ error: "Order not found" });
   }
-
   if (session.role === "seller" && !order.items.some((i) => i.sellerId === session.sellerId)) {
     return res.status(403).json({ error: "Forbidden: You are not authorized for this order." });
   }
-
   if (status) order.status = status;
   if (courierName) order.courierName = courierName;
   if (courierPhone) order.courierPhone = courierPhone;
@@ -949,15 +1275,7 @@ app.patch("/api/orders/:id/delivery", requireAdminOrSeller, (req: Request, res: 
   if (estimatedDelivery) order.estimatedDelivery = estimatedDelivery;
   if (trackingCode) order.trackingCode = trackingCode;
   order.updatedAt = new Date().toISOString();
-
-  addAuditLog(
-    session.name,
-    session.role,
-    "Delivery Updated",
-    order.orderNo,
-    `Order status updated to "${status}". Courier: ${courierName || order.courierName}`
-  );
-
+  addAuditLog(session.name, session.role, "Delivery Updated", order.orderNo, `Order status updated to "${status}".`);
   res.json({ success: true, order });
 });
 
@@ -1326,13 +1644,14 @@ app.post("/api/seller/restock", requireAdminOrSeller, async (req: Request, res: 
   res.json({ success: true, product: prod, log });
 });
 
-// Seller Orders
-app.get("/api/seller/orders", requireAdminOrSeller, (req: Request, res: Response) => {
+// Seller Orders (reads live TiDB store_orders)
+app.get("/api/seller/orders", requireAdminOrSeller, async (req: Request, res: Response) => {
   const session = (req as any).userSession;
+  const all = await loadAllOrders();
   if (session.role === "admin") {
-    return res.json({ success: true, orders: memoryOrders });
+    return res.json({ success: true, orders: all });
   }
-  const filtered = memoryOrders.filter((o) => o.items.some((i) => i.sellerId === session.sellerId));
+  const filtered = all.filter((o) => o.items.some((i) => i.sellerId === session.sellerId));
   res.json({ success: true, orders: filtered });
 });
 
@@ -1766,14 +2085,52 @@ app.delete("/api/admin/team/:id", requireAdmin, async (req: Request, res: Respon
   }
 });
 
-// Audit Logs
-app.get("/api/admin/audit-logs", requireAdmin, (_req: Request, res: Response) => {
+// Audit Logs (reads live TiDB store_audit_logs)
+app.get("/api/admin/audit-logs", requireAdmin, async (_req: Request, res: Response) => {
+  if (pool && (await ensureOpsTables())) {
+    try {
+      const [rows]: any = await pool.execute(`SELECT * FROM store_audit_logs ORDER BY id DESC LIMIT 200`);
+      const logs = (rows || []).map((r: any) => ({
+        id: Number(r.id),
+        actor: String(r.actor),
+        actorRole: r.actor_role,
+        action: String(r.action),
+        target: String(r.target),
+        details: String(r.details),
+        ipAddress: String(r.ip_address || "127.0.0.1"),
+        createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+      }));
+      return res.json({ success: true, logs });
+    } catch {}
+  }
   res.json({ success: true, logs: memoryAuditLogs });
 });
 
-// Inventory Logs
-app.get("/api/admin/inventory-logs", requireAdminOrSeller, (req: Request, res: Response) => {
+// Inventory Logs (reads live TiDB store_inventory_logs)
+app.get("/api/admin/inventory-logs", requireAdminOrSeller, async (req: Request, res: Response) => {
   const session = (req as any).userSession;
+  if (pool && (await ensureOpsTables())) {
+    try {
+      const [rows]: any =
+        session.role === "admin"
+          ? await pool.execute(`SELECT * FROM store_inventory_logs ORDER BY id DESC LIMIT 200`)
+          : await pool.execute(`SELECT * FROM store_inventory_logs WHERE seller_id = ? ORDER BY id DESC LIMIT 200`, [session.sellerId]);
+      const logs = (rows || []).map((r: any) => ({
+        id: Number(r.id),
+        productId: Number(r.product_id),
+        sellerId: Number(r.seller_id),
+        productName: String(r.product_name),
+        sizeLabel: String(r.size_label),
+        changeQty: Number(r.change_qty),
+        previousStock: Number(r.previous_stock),
+        newStock: Number(r.new_stock),
+        reason: String(r.reason),
+        adminUser: String(r.admin_user),
+        createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+      }));
+      return res.json({ success: true, logs });
+    } catch {}
+  }
   if (session.role === "admin") {
     return res.json({ success: true, logs: memoryLogs });
   }

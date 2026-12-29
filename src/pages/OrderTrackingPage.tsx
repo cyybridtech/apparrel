@@ -23,7 +23,7 @@ import { formatPrice, formatDateTime } from "../lib/utils";
 
 export function OrderTrackingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialOrder = searchParams.get("order") || "ORD-92841";
+  const initialOrder = searchParams.get("order") || "";
 
   const [inputOrderNo, setInputOrderNo] = useState(initialOrder);
   const [order, setOrder] = useState<Order | null>(null);
@@ -38,8 +38,8 @@ export function OrderTrackingPage() {
     try {
       const ord = await fetchOrderByNumber(orderNum.trim());
       setOrder(ord);
-    } catch (err: any) {
-      setErrorMsg("No order found with that reference. Please check your order code (e.g. ORD-92841).");
+    } catch {
+      setErrorMsg("No order found with that reference. Please check your order number or tracking code.");
       setOrder(null);
     } finally {
       setLoading(false);
@@ -83,7 +83,7 @@ export function OrderTrackingPage() {
                 type="text"
                 value={inputOrderNo}
                 onChange={(e) => setInputOrderNo(e.target.value)}
-                placeholder="Enter Order # or Tracking Code (e.g. ORD-92841)"
+                placeholder="Enter Order # or Tracking Code (e.g. ORD-12345)"
                 className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white uppercase font-mono"
               />
             </div>
@@ -95,30 +95,6 @@ export function OrderTrackingPage() {
               {loading ? "Searching..." : "Track Order"}
             </button>
           </form>
-
-          {/* Quick Demo Testing Chips */}
-          <div className="pt-2 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-              Quick Test Orders:
-            </span>
-            {[
-              { code: "ORD-92841", label: "ORD-92841 (In Transit)", statusColor: "text-emerald-700 bg-emerald-50 border-emerald-200" },
-              { code: "ORD-88412", label: "ORD-88412 (Out for Delivery)", statusColor: "text-amber-700 bg-amber-50 border-amber-200" },
-            ].map((demo) => (
-              <button
-                key={demo.code}
-                type="button"
-                onClick={() => {
-                  setInputOrderNo(demo.code);
-                  setSearchParams({ order: demo.code });
-                  loadOrder(demo.code);
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all hover:scale-105 ${demo.statusColor}`}
-              >
-                {demo.label}
-              </button>
-            ))}
-          </div>
 
           {errorMsg && (
             <div className="flex items-center gap-2 text-xs text-rose-600 font-semibold pt-1">

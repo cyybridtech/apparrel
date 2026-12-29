@@ -34,15 +34,25 @@ export function Footer() {
               Curated footwear, horology, apparel, audio tech, and leather goods — delivered fast across Ghana with concierge support.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a
-                href="https://wa.me/233240000000"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:border-[#c8a24a] hover:text-[#e5c675]"
-              >
-                <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
-                <span>WhatsApp Concierge</span>
-              </a>
+              {(import.meta as any).env?.VITE_WHATSAPP_NUMBER ? (
+                <a
+                  href={`https://wa.me/${String((import.meta as any).env.VITE_WHATSAPP_NUMBER).replace(/\D/g, "")}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:border-[#c8a24a] hover:text-[#e5c675]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>WhatsApp Concierge</span>
+                </a>
+              ) : (
+                <Link
+                  to="/contact"
+                  className="inline-flex items-center gap-2 rounded-md border border-neutral-700 bg-neutral-900 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:border-[#c8a24a] hover:text-[#e5c675]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Concierge Desk</span>
+                </Link>
+              )}
               <Link
                 to="/contact"
                 className="inline-flex items-center gap-2 rounded-md border border-neutral-800 px-3.5 py-2 text-xs font-semibold text-neutral-300 transition-colors hover:border-white hover:text-white"
