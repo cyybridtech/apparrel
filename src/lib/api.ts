@@ -295,10 +295,10 @@ export async function authLogin(
 }
 
 export async function completeSecuritySetup(payload: {
-  email: string;
+  email?: string;
   password: string;
-  phone?: string;
-}): Promise<{ success: boolean; user: User; token?: string }> {
+  phone: string;
+}): Promise<{ success: boolean; user: User; token?: string; notifications?: WelcomeNotifications }> {
   const res = await fetch(`${API_BASE}/api/auth/complete-security-setup`, {
     method: "POST",
     headers: getAuthHeaders(),

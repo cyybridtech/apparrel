@@ -159,6 +159,12 @@ export function AdminPortalPage() {
   const [teamFormBank, setTeamFormBank] = useState("MTN Mobile Money");
   const [teamFormAccount, setTeamFormAccount] = useState("");
   const [teamLoading, setTeamLoading] = useState(false);
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    name: string;
+    storeName: string;
+    username: string;
+    password: string;
+  } | null>(null);
 
   // Payout Modal
   const [isPayoutModalOpen, setIsPayoutModalOpen] = useState(false);
@@ -386,38 +392,33 @@ export function AdminPortalPage() {
       const payload = {
         name: teamFormName.trim(),
         username: cleanUsername,
-        email: `${cleanUsername}@cyybrid.internal`,
-        phone: teamFormPhone.trim() || "+233 24 000 0000",
-        storeName: teamFormStore.trim() || `${teamFormName.trim()}'s Boutique`,
+        phone: teamFormPhone.trim() || undefined,
+        storeName: teamFormStore.trim() || `${teamFormName.trim()}'s Store`,
         categorySpecialty: teamFormCategory,
-        memberRole: teamFormRole,
+        memberRole: "Seller",
         commissionRate: teamFormCommission / 100,
         payoutBank: teamFormBank,
-        payoutAccount: teamFormAccount.trim() || "0240000000",
+        payoutAccount: teamFormAccount.trim() || teamFormPhone.trim() || "",
       };
 
       if (editingTeamMember) {
         const res = await updateAdminTeamMember(editingTeamMember.id, payload);
         if (res.success) {
-          success("Team Updated", `Profile for ${teamFormName} updated.`);
+          success("Seller Updated", `Profile for ${teamFormName} updated.`);
           setIsTeamModalOpen(false);
           loadPortalData();
         }
       } else {
         const res = await addAdminTeamMember(payload);
         if (res.success) {
-          if (typeof res.temporaryPassword === "string") {
-            const credentials = `CYYBRID SELLER ONBOARDING\nPortal: /admin\nUsername: ${cleanUsername}\nTemporary password: ${res.temporaryPassword}\nStore: ${payload.storeName}\n\nRequire the seller to set a private password on first sign-in.`;
-            try {
-              if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(credentials);
-              else window.prompt("Copy the one-time seller credentials and share them privately:", credentials);
-            } catch {
-              window.prompt("Copy the one-time seller credentials and share them privately:", credentials);
-            }
-            success("Team Member Added", "One-time credentials copied. Share them privately; the seller must change the password at first sign-in.");
-          } else {
-            error("Credential Setup Failed", "The seller was created, but the server did not return a one-time password. Reset the credential before sharing access.");
-          }
+          const initialPass = typeof res.temporaryPassword === "string" ? res.temporaryPassword : cleanUsername;
+          setCreatedCredentials({
+            name: teamFormName.trim(),
+            storeName: payload.storeName,
+            username: cleanUsername,
+            password: initialPass,
+          });
+          success("Seller Created", `Share username & initial password "${cleanUsername}" with ${teamFormName.trim()}.`);
           setIsTeamModalOpen(false);
           loadPortalData();
         }
@@ -468,12 +469,16 @@ export function AdminPortalPage() {
     e.preventDefault();
     setSecError("");
 
-    if (!secEmail || !secEmail.includes("@")) {
-      setSecError("Please enter a valid official email address.");
+    if (secPhone.replace(/\D/g, "").length < 7) {
+      setSecError("Please enter a valid phone number to receive your SMS verification code.");
       return;
     }
-    if (!secPassword || secPassword.length < 12) {
-      setSecError("New secure password must be at least 12 characters long.");
+    if (secEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(secEmail.trim())) {
+      setSecError("Please enter a valid email address or leave it blank.");
+      return;
+    }
+    if (!secPassword || secPassword.length < 8) {
+      setSecError("Choose a password with at least 8 characters.");
       return;
     }
     if (secPassword !== secConfirmPassword) {
@@ -484,17 +489,23 @@ export function AdminPortalPage() {
     setSecLoading(true);
     try {
       const res = await completeSecuritySetup({
-        email: secEmail.trim(),
         phone: secPhone.trim(),
+        email: secEmail.trim() || undefined,
         password: secPassword,
       });
 
       if (res.success && res.user) {
-        setCurrentUser({ ...res.user, mustSetPassword: false });
-        success("Security Configured", `Your credentials have been secured, ${res.user.name}.`);
+        const updatedUser = { ...res.user, mustSetPassword: false };
+        setCurrentUser(updatedUser);
+        localStorage.setItem("cyybrid_user", JSON.stringify(updatedUser));
+        localStorage.setItem("cyybrid_user_session_v3", JSON.stringify(updatedUser));
+        success(
+          "Account Activated",
+          `Welcome, ${res.user.name}! Your SMS verification code is queued for ${secPhone.trim()}.`
+        );
       }
     } catch (err: any) {
-      setSecError(err.message || "Failed to update security credentials.");
+      setSecError(err.message || "Failed to activate your account.");
     } finally {
       setSecLoading(false);
     }
@@ -677,80 +688,65 @@ export function AdminPortalPage() {
     return <Navigate to="/signin" state={{ from: "/admin" }} replace />;
   }
 
-  // ─── FIRST-TIME SECURITY SETUP SCREEN (FOR ONBOARDING TEAM MEMBERS) ───
+  // ─── FIRST-TIME SELLER ONBOARDING (PHONE REQUIRED + PASSWORD + OPTIONAL EMAIL) ───
   if (currentUser && currentUser.mustSetPassword) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
-        <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-8 sm:p-10 space-y-6 relative z-10 animate-fadeIn">
-          <div className="text-center space-y-2">
-            <div className="w-14 h-14 bg-emerald-500/10 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto border border-emerald-500/20">
-              <ShieldCheck className="w-8 h-8" />
+      <div className="min-h-screen bg-black flex items-center justify-center p-4 relative overflow-hidden">
+        <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-neutral-200 p-7 sm:p-10 space-y-6 relative z-10 animate-fadeIn">
+          <div className="space-y-2 text-center">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-black px-3 py-1 text-[10px] font-mono font-bold uppercase tracking-widest text-[#e5c675]">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>First-Time Seller Setup</span>
             </div>
-            <h2 className="text-2xl font-black font-heading text-slate-950">
-              Account Security Activation
+            <h2 className="text-2xl sm:text-3xl font-black font-heading tracking-tight text-black pt-1">
+              Activate Your Seller Account
             </h2>
-            <p className="text-xs text-slate-600">
-              Welcome to Cyybrid Marketplace, <strong className="text-slate-900">{currentUser.name}</strong>! Please configure your official contact email and choose a secure permanent password to activate your seller portal.
+            <p className="text-xs sm:text-sm text-neutral-500 max-w-sm mx-auto leading-relaxed">
+              Welcome, <strong className="text-black">{currentUser.name}</strong>. Add your phone number, set your private password, and optionally link an email.
             </p>
           </div>
 
-          <form onSubmit={handleCompleteSecuritySetup} className="space-y-4 text-xs pt-2">
+          <form onSubmit={handleCompleteSecuritySetup} className="space-y-4 text-xs">
             <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                Official Email Address <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  value={secEmail}
-                  onChange={(e) => setSecEmail(e.target.value)}
-                  placeholder="e.g. kwame.mensah@gmail.com"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 pl-10 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
-                />
-              </div>
-              <span className="text-[11px] text-slate-400 mt-1 block">
-                This email will be used for all order notifications and future logins.
-              </span>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
+              <label className="block font-bold text-neutral-800 mb-1.5">
                 Contact Phone Number <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
-                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Phone className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="tel"
                   required
                   value={secPhone}
                   onChange={(e) => setSecPhone(e.target.value)}
                   placeholder="+233 24 000 0000"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 pl-10 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
+                  className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-3 pl-10 text-sm text-black focus:bg-white focus:outline-none focus:border-black"
                 />
               </div>
+              <p className="text-[11px] text-neutral-400 mt-1">
+                Required — your SMS verification &amp; order alert code will be sent here.
+              </p>
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                New Permanent Password <span className="text-rose-500">*</span>
+              <label className="block font-bold text-neutral-800 mb-1.5">
+                New Private Password <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type={showSecPassword ? "text" : "password"}
                   required
-                  minLength={6}
+                  minLength={8}
                   value={secPassword}
                   onChange={(e) => setSecPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 pl-10 pr-10 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
+                  placeholder="Minimum 8 characters"
+                  className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-3 pl-10 pr-10 text-sm text-black focus:bg-white focus:outline-none focus:border-black"
                 />
                 <button
                   type="button"
                   onClick={() => setShowSecPassword(!showSecPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-black"
+                  aria-label="Toggle password visibility"
                 >
                   <Eye className="w-4 h-4" />
                 </button>
@@ -758,25 +754,47 @@ export function AdminPortalPage() {
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">
+              <label className="block font-bold text-neutral-800 mb-1.5">
                 Confirm New Password <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type={showSecPassword ? "text" : "password"}
                   required
-                  minLength={6}
+                  minLength={8}
                   value={secConfirmPassword}
                   onChange={(e) => setSecConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 pl-10 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
+                  placeholder="Re-enter your password"
+                  className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-3 pl-10 text-sm text-black focus:bg-white focus:outline-none focus:border-black"
                 />
               </div>
             </div>
 
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block font-bold text-neutral-800">
+                  Email Address
+                </label>
+                <span className="text-[11px] font-medium text-neutral-400">Optional</span>
+              </div>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  value={secEmail}
+                  onChange={(e) => setSecEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full bg-neutral-50 border border-neutral-200 rounded-xl px-4 py-3 pl-10 text-sm text-black focus:bg-white focus:outline-none focus:border-black"
+                />
+              </div>
+              <p className="text-[11px] text-neutral-400 mt-1">
+                If added, your welcome code &amp; alerts will also be sent by email.
+              </p>
+            </div>
+
             {secError && (
-              <p className="text-xs text-rose-600 font-medium flex items-center gap-1.5 p-3 rounded-xl bg-rose-50 border border-rose-200">
+              <p className="text-xs text-rose-700 font-medium flex items-center gap-1.5 p-3 rounded-xl bg-rose-50 border border-rose-200">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{secError}</span>
               </p>
@@ -785,18 +803,18 @@ export function AdminPortalPage() {
             <button
               type="submit"
               disabled={secLoading}
-              className="w-full btn-primary py-3.5 flex items-center justify-center gap-2 text-xs font-bold shadow-lg"
+              className="w-full py-3.5 rounded-xl bg-black hover:bg-neutral-800 text-white flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.12em] transition-colors disabled:opacity-60"
             >
-              {secLoading ? "Activating Account..." : "Save Credentials & Open Dashboard"}
-              <ArrowRight className="w-4 h-4" />
+              <span>{secLoading ? "Activating Account..." : "Activate & Open Seller Center"}</span>
+              <ArrowRight className="w-4 h-4 text-[#e5c675]" />
             </button>
 
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full text-center text-xs text-slate-500 hover:text-slate-900 pt-2 font-medium"
+              className="w-full text-center text-xs text-neutral-500 hover:text-black pt-1 font-medium"
             >
-              Cancel & Sign Out
+              Cancel &amp; Sign Out
             </button>
           </form>
         </div>
@@ -1916,33 +1934,22 @@ export function AdminPortalPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Category Specialty</label>
-                  <select
-                    value={teamFormCategory}
-                    onChange={(e) => setTeamFormCategory(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-slate-950 font-semibold"
-                  >
-                    <option value="Footwear & Sneakers">Footwear & Sneakers</option>
-                    <option value="Watches & Horology">Watches & Horology</option>
-                    <option value="Streetwear & Apparel">Streetwear & Apparel</option>
-                    <option value="Electronics & Smart Tech">Electronics & Smart Tech</option>
-                    <option value="Leather Bags & Perfumes">Leather Bags & Perfumes</option>
-                    <option value="General Catalog">General Catalog</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Member Role Title</label>
-                  <input
-                    type="text"
-                    required
-                    value={teamFormRole}
-                    onChange={(e) => setTeamFormRole(e.target.value)}
-                    placeholder="e.g. Footwear Lead"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-slate-950"
-                  />
-                </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Category Specialty</label>
+                <select
+                  value={teamFormCategory}
+                  onChange={(e) => setTeamFormCategory(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black font-semibold"
+                >
+                  <option value="Footwear & Sneakers">Footwear &amp; Sneakers</option>
+                  <option value="Watches & Horology">Watches &amp; Horology</option>
+                  <option value="Streetwear & Apparel">Streetwear &amp; Apparel</option>
+                  <option value="Electronics & Audio">Electronics &amp; Audio</option>
+                  <option value="Leather & Travel Bags">Leather &amp; Travel Bags</option>
+                  <option value="Perfumes & Fragrances">Perfumes &amp; Fragrances</option>
+                  <option value="Body Sprays & Grooming">Body Sprays &amp; Grooming</option>
+                  <option value="General Catalog">General Catalog (All Categories)</option>
+                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1994,6 +2001,77 @@ export function AdminPortalPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ─── SELLER CREATED CREDENTIALS CARD ─── */}
+      {createdCredentials && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
+          <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-neutral-200 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-heading font-black text-base text-black">Seller Account Ready</h3>
+                  <p className="text-xs text-neutral-500">{createdCredentials.storeName}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreatedCredentials(null)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-black"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-neutral-50 border border-neutral-200 p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between border-b border-neutral-200/80 pb-2">
+                <span className="text-neutral-500 font-semibold">Sign-In Link</span>
+                <span className="font-mono font-bold text-black">/signin</span>
+              </div>
+              <div className="flex items-center justify-between border-b border-neutral-200/80 pb-2">
+                <span className="text-neutral-500 font-semibold">Username</span>
+                <span className="font-mono font-bold text-black">{createdCredentials.username}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-neutral-500 font-semibold">Initial Password</span>
+                <span className="font-mono font-bold text-black">{createdCredentials.password}</span>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-neutral-500 leading-relaxed">
+              On first sign-in, <strong className="text-black">{createdCredentials.name}</strong> will be prompted to enter their <strong className="text-black">phone number</strong> (for SMS verification), create a <strong className="text-black">new password</strong>, and optionally add an <strong className="text-black">email</strong>.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  const text = `CYYBRID SELLER LOGIN\nSign in: https://apparrel.vercel.app/signin\nUsername: ${createdCredentials.username}\nInitial Password: ${createdCredentials.password}\n\nOn first sign-in, enter your phone number and set your private password.`;
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    success("Copied", "Seller credentials copied to clipboard.");
+                  } catch {
+                    window.prompt("Copy seller credentials:", text);
+                  }
+                }}
+                className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-black hover:bg-neutral-800 text-white text-xs font-bold"
+              >
+                <Copy className="w-3.5 h-3.5 text-[#e5c675]" />
+                <span>Copy Details</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreatedCredentials(null)}
+                className="py-2.5 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-bold text-black"
+              >
+                Done
+              </button>
+            </div>
           </div>
         </div>
       )}

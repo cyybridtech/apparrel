@@ -142,10 +142,14 @@ export function AuthPage({ initialMode = "login" }: AuthPageProps) {
     setFormError(null);
   }, [initialMode]);
 
-  // After Sign In → always take the user to the main storefront page (/).
-  // Only after Sign Up (via handleFinishWelcome) do we send them to their dashboard (/account).
+  // After Sign In → sellers with mustSetPassword go straight to first-time activation (/admin);
+  // everyone else lands on the main storefront page (/).
   useEffect(() => {
     if (isAuthenticated && user && !justRegistered) {
+      if (user.mustSetPassword) {
+        navigate("/admin", { replace: true });
+        return;
+      }
       const from = (location.state as { from?: string } | null)?.from;
       const isPrivileged = user.role === "admin" || user.role === "seller";
       if (from && from !== "/signin" && from !== "/login" && (from !== "/admin" || isPrivileged)) {

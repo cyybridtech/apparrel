@@ -1546,15 +1546,19 @@ app.post("/api/admin/team", requireAdmin, async (req: Request, res: Response) =>
     const cleanStoreName = String(storeName || `${cleanName}'s Store`).trim();
     const storeSlug = `${cleanStoreName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${Date.now().toString(36).slice(-4)}`;
     const numericCommission = Number(commissionRate) > 1 ? Number(commissionRate) / 100 : (Number(commissionRate) || 0.05);
-    const temporaryPassword = crypto.randomBytes(12).toString("base64url");
+    // Initial password matches username; seller must complete phone + password setup on first login
+    const temporaryPassword = cleanUsername;
 
     if (pool) {
+      try {
+        await pool.execute(`ALTER TABLE users ADD COLUMN must_set_password TINYINT(1) NOT NULL DEFAULT 0`);
+      } catch {}
       const [existingUsers]: any = await pool.execute(
-        `SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1`,
-        [cleanEmail]
+        `SELECT id FROM users WHERE LOWER(email) = ? OR LOWER(SUBSTRING_INDEX(email, '@', 1)) = ? LIMIT 1`,
+        [cleanEmail, cleanUsername]
       );
       if (existingUsers && existingUsers.length > 0) {
-        return res.status(409).json({ error: `Email "${cleanEmail}" is already in use.` });
+        return res.status(409).json({ error: `Username "${cleanUsername}" is already in use.` });
       }
       const [sellerInsert]: any = await pool.execute(
         `INSERT INTO sellers (
@@ -1564,11 +1568,11 @@ app.post("/api/admin/team", requireAdmin, async (req: Request, res: Response) =>
         [
           cleanName,
           cleanEmail,
-          cleanPhone || "+233 24 000 0000",
+          cleanPhone || "",
           cleanStoreName,
           storeSlug,
           categorySpecialty,
-          memberRole,
+          memberRole || "Seller",
           numericCommission,
           payoutBank,
           payoutAccount || cleanPhone,
@@ -1577,8 +1581,8 @@ app.post("/api/admin/team", requireAdmin, async (req: Request, res: Response) =>
       );
       const newSellerId = Number(sellerInsert.insertId);
       const [userInsert]: any = await pool.execute(
-        `INSERT INTO users (name, email, phone, password_hash, role, seller_id, address, city, region)
-         VALUES (?, ?, ?, ?, 'seller', ?, ?, ?, ?)`,
+        `INSERT INTO users (name, email, phone, password_hash, role, seller_id, must_set_password, address, city, region)
+         VALUES (?, ?, ?, ?, 'seller', ?, 1, ?, ?, ?)`,
         [
           cleanName,
           cleanEmail,
@@ -1592,10 +1596,11 @@ app.post("/api/admin/team", requireAdmin, async (req: Request, res: Response) =>
       );
       const [sRows]: any = await pool.execute(`SELECT * FROM sellers WHERE id = ? LIMIT 1`, [newSellerId]);
       const createdSeller = mapSellerRow(sRows[0], []);
-      addAuditLog(session.name, "admin", "Team Member Added", createdSeller.storeName, `Added ${cleanName} (${cleanEmail}) to TiDB.`);
+      addAuditLog(session.name, "admin", "Team Member Added", createdSeller.storeName, `Added ${cleanName} (${cleanUsername}) with first-time setup enabled.`);
       return res.status(201).json({
         success: true,
-        message: `Seller ${cleanName} created and saved. Share the one-time password securely.`,
+        message: `Seller ${cleanName} created! Share username & initial password "${cleanUsername}".`,
+        username: cleanUsername,
         temporaryPassword,
         seller: createdSeller,
         user: {
@@ -1606,7 +1611,7 @@ app.post("/api/admin/team", requireAdmin, async (req: Request, res: Response) =>
           phone: cleanPhone,
           role: "seller",
           sellerId: newSellerId,
-          mustSetPassword: false,
+          mustSetPassword: true,
         },
       });
     }

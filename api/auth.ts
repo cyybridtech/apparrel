@@ -13,6 +13,7 @@ type UserRow = {
   passwordHash: string;
   role: string;
   sellerId: number | string | null;
+  mustSetPassword?: number | boolean | null;
   address: string | null;
   city: string | null;
   region: string | null;
@@ -175,7 +176,7 @@ async function queryRows<T>(db: DatabaseClient, sql: string, values: unknown[] =
 async function findUserByEmail(db: DatabaseClient, email: string): Promise<UserRow | null> {
   const rows = await queryRows<UserRow>(db, `
     SELECT id, name, email, phone, password_hash AS passwordHash,
-           role, seller_id AS sellerId, address, city, region
+           role, seller_id AS sellerId, must_set_password AS mustSetPassword, address, city, region
     FROM users
     WHERE LOWER(email) = ?
     LIMIT 1
@@ -189,7 +190,7 @@ async function findUserByUsername(db: DatabaseClient, username: string): Promise
   // Match users whose name converts cleanly to this username form, or email local-part matches
   const rows = await queryRows<UserRow>(db, `
     SELECT id, name, email, phone, password_hash AS passwordHash,
-           role, seller_id AS sellerId, address, city, region
+           role, seller_id AS sellerId, must_set_password AS mustSetPassword, address, city, region
     FROM users
     WHERE LOWER(REPLACE(TRIM(name), ' ', '.')) = ?
        OR LOWER(SUBSTRING_INDEX(email, '@', 1)) = ?
@@ -203,7 +204,7 @@ async function findUserByPhone(db: DatabaseClient, phone: string): Promise<UserR
   if (digits.length < 7) return null;
   const rows = await queryRows<UserRow>(db, `
     SELECT id, name, email, phone, password_hash AS passwordHash,
-           role, seller_id AS sellerId, address, city, region
+           role, seller_id AS sellerId, must_set_password AS mustSetPassword, address, city, region
     FROM users
     WHERE REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', '') = ?
     LIMIT 1
@@ -214,7 +215,7 @@ async function findUserByPhone(db: DatabaseClient, phone: string): Promise<UserR
 async function findUserById(db: DatabaseClient, userId: number): Promise<UserRow | null> {
   const rows = await queryRows<UserRow>(db, `
     SELECT id, name, email, phone, password_hash AS passwordHash,
-           role, seller_id AS sellerId, address, city, region
+           role, seller_id AS sellerId, must_set_password AS mustSetPassword, address, city, region
     FROM users
     WHERE id = ?
     LIMIT 1
@@ -244,7 +245,7 @@ function publicUser(user: UserRow, seller?: { storeName: string; status: string 
     role: user.role as SessionPayload["role"],
     sellerId: user.sellerId == null ? undefined : Number(user.sellerId),
     sellerStore: seller?.storeName,
-    mustSetPassword: false,
+    mustSetPassword: Boolean(user.mustSetPassword),
     address: user.address || undefined,
     city: user.city || undefined,
     region: user.region || undefined,
@@ -265,6 +266,7 @@ async function ensureAuthSchema(db: DatabaseClient): Promise<void> {
           password_hash VARCHAR(255) NOT NULL,
           role VARCHAR(50) NOT NULL DEFAULT 'customer',
           seller_id INT NULL,
+          must_set_password TINYINT(1) NOT NULL DEFAULT 0,
           address VARCHAR(255) NULL,
           city VARCHAR(100) NULL DEFAULT 'Accra',
           region VARCHAR(100) NULL DEFAULT 'Greater Accra',
@@ -299,6 +301,10 @@ async function ensureAuthSchema(db: DatabaseClient): Promise<void> {
           updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         )
       `);
+      // Safely add must_set_password column for existing databases
+      try {
+        await db.execute(`ALTER TABLE users ADD COLUMN must_set_password TINYINT(1) NOT NULL DEFAULT 0`);
+      } catch {}
     })().catch((err) => {
       authSchemaReadyPromise = null;
       throw err;
@@ -520,38 +526,68 @@ export function createAuthHandler(db: DatabaseClient | null, env: Env = process.
         return res.status(200).json({ success: true, user: publicUser(user, seller), seller });
       }
 
+      // complete-security-setup: first-time seller onboarding (phone required, email optional)
       const { user } = await authenticate(req, db, secret);
-      const newEmail = normalizedText(body.email, 255).toLowerCase();
+      const rawEmail = normalizedText(body.email, 255).toLowerCase();
       const newPassword = typeof body.password === "string" ? body.password : "";
-      const newPhone = normalizedText(body.phone, 50) || user.phone;
-      if (!emailPattern.test(newEmail)) throw new AuthError(400, "Please provide a valid permanent email address.");
-      if (newPassword.length < 12 || newPassword.length > 1024) throw new AuthError(400, "New password must be at least 12 characters long.");
-
-      const duplicate = await findUserByEmail(db, newEmail);
-      if (duplicate && Number(duplicate.id) !== Number(user.id)) {
-        throw new AuthError(409, "This email address is already in use by another account.");
+      const newPhone = normalizePhone(normalizedText(body.phone, 50) || user.phone);
+      if (newPhone.replace(/\D/g, "").length < 7) {
+        throw new AuthError(400, "Please enter a valid phone number for SMS verification.");
       }
+      if (rawEmail && !emailPattern.test(rawEmail)) {
+        throw new AuthError(400, "Please enter a valid email address or leave it blank.");
+      }
+      if (newPassword.length < 8 || newPassword.length > 1024) {
+        throw new AuthError(400, "New password must be at least 8 characters long.");
+      }
+
+      const finalEmail = rawEmail || user.email;
+      if (rawEmail) {
+        const duplicate = await findUserByEmail(db, rawEmail);
+        if (duplicate && Number(duplicate.id) !== Number(user.id)) {
+          throw new AuthError(409, "This email address is already in use by another account.");
+        }
+      }
+
       await db.execute(`
         UPDATE users
-        SET email = ?, phone = ?, password_hash = ?, updated_at = CURRENT_TIMESTAMP
+        SET email = ?, phone = ?, password_hash = ?, must_set_password = 0, updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
-      `, [newEmail, newPhone, passwordHash(newPassword), Number(user.id)]);
+      `, [finalEmail, newPhone, passwordHash(newPassword), Number(user.id)]);
       if (user.role === "seller" && user.sellerId != null) {
-        await db.execute(`UPDATE sellers SET email = ?, phone = ? WHERE id = ?`, [newEmail, newPhone, Number(user.sellerId)]);
+        await db.execute(
+          `UPDATE sellers SET email = ?, phone = ? WHERE id = ?`,
+          [finalEmail, newPhone, Number(user.sellerId)]
+        );
       }
 
       const updated = await findUserById(db, Number(user.id));
       if (!updated) throw new AuthError(404, "User account not found.");
       const seller = await sellerProfile(db, updated);
       const safeUser = publicUser(updated, seller);
+      const welcomeCode = String(crypto.randomInt(100000, 999999));
+      const notifications = queueWelcomeNotifications({
+        name: safeUser.name,
+        username: safeUser.username,
+        phone: newPhone,
+        email: rawEmail,
+        welcomeCode,
+      });
       const token = createSessionToken({
         userId: safeUser.id,
         role: safeUser.role,
         sellerId: safeUser.sellerId,
         name: safeUser.name,
-        email: safeUser.email,
+        email: updated.email,
       }, secret);
-      return res.status(200).json({ success: true, message: "Security credentials updated.", token, user: safeUser, seller });
+      return res.status(200).json({
+        success: true,
+        message: "Account activated! SMS verification code queued.",
+        token,
+        user: safeUser,
+        seller,
+        notifications,
+      });
     } catch (error) {
       const status = error instanceof AuthError ? error.status : 500;
       const code = (error as { code?: string })?.code || "";
