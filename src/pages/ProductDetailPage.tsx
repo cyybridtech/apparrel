@@ -33,32 +33,22 @@ interface Review {
   date: string;
   title: string;
   content: string;
-  verifiedPurchase: boolean;
-  helpfulCount: number;
 }
 
-const DEFAULT_REVIEWS: Review[] = [
-  {
-    id: "rev-1",
-    author: "Kwame A.",
-    rating: 5,
-    date: "2 days ago",
-    title: "Uncompromising Quality & Heavy Drape",
-    content: "The fabric weight is unlike any standard high street tee. It holds the structural boxy cut perfectly and the collar is firmly rib-stitched. Highly recommended.",
-    verifiedPurchase: true,
-    helpfulCount: 14,
-  },
-  {
-    id: "rev-2",
-    author: "Selorm K.",
-    rating: 5,
-    date: "1 week ago",
-    title: "Worth Every Cedi",
-    content: "Fast delivery to Airport Residential in under 2 hours. Packaged inside a custom dust bag. Fits true to size.",
-    verifiedPurchase: true,
-    helpfulCount: 9,
-  },
-];
+function getReviewsKey(productSlug: string) {
+  return `cyybrid_reviews_${productSlug}`;
+}
+
+function loadSavedReviews(productSlug: string): Review[] {
+  try {
+    const raw = localStorage.getItem(getReviewsKey(productSlug));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
 
 export function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -69,10 +59,9 @@ export function ProductDetailPage() {
   const [qty, setQty] = useState(1);
   const [loading, setLoading] = useState(true);
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
-  const [viewersCount, setViewersCount] = useState(8);
 
-  // Reviews state
-  const [reviews, setReviews] = useState<Review[]>(DEFAULT_REVIEWS);
+  // Real customer reviews state (empty by default — no fake/mock reviews)
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [isWritingReview, setIsWritingReview] = useState(false);
   const [newReviewAuthor, setNewReviewAuthor] = useState("");
   const [newReviewTitle, setNewReviewTitle] = useState("");
@@ -94,9 +83,7 @@ export function ProductDetailPage() {
         setSelectedImg(0);
         setSelectedSize(data.product.sizes[0]?.label || "");
         setQty(1);
-
-        // Simulated dynamic viewers count
-        setViewersCount(Math.floor(6 + Math.random() * 9));
+        setReviews(loadSavedReviews(slug));
       })
       .catch((err) => {
         console.error("Failed to load product", err);
@@ -172,25 +159,27 @@ export function ProductDetailPage() {
 
   const handleReviewSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newReviewAuthor || !newReviewTitle || !newReviewContent) return;
+    if (!newReviewAuthor.trim() || !newReviewTitle.trim() || !newReviewContent.trim() || !slug) return;
 
     const newRev: Review = {
       id: `rev-${Date.now()}`,
-      author: newReviewAuthor,
+      author: newReviewAuthor.trim(),
       rating: newReviewRating,
-      date: "Just now",
-      title: newReviewTitle,
-      content: newReviewContent,
-      verifiedPurchase: true,
-      helpfulCount: 1,
+      date: new Date().toLocaleDateString("en-GH", { day: "numeric", month: "short", year: "numeric" }),
+      title: newReviewTitle.trim(),
+      content: newReviewContent.trim(),
     };
 
-    setReviews([newRev, ...reviews]);
+    const updated = [newRev, ...reviews];
+    setReviews(updated);
+    try {
+      localStorage.setItem(getReviewsKey(slug), JSON.stringify(updated));
+    } catch {}
     setIsWritingReview(false);
     setNewReviewAuthor("");
     setNewReviewTitle("");
     setNewReviewContent("");
-    success("Review Published", "Thank you for sharing your feedback with the APPARREL community.");
+    success("Review Published", "Thank you for sharing your feedback with the CYYBRID community.");
   };
 
   return (
@@ -267,17 +256,25 @@ export function ProductDetailPage() {
               <p className="text-xs text-slate-500 mt-1 font-medium">{product.colorway}</p>
             </div>
 
-            {/* Rating */}
+            {/* Rating (real reviews only) */}
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1 text-xs bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                <span className="font-bold text-slate-900">{product.rating.toFixed(1)}</span>
-                <span className="text-slate-400">({reviews.length + product.ratingCount} reviews)</span>
-              </div>
+              {reviews.length > 0 ? (
+                <div className="flex items-center gap-1 text-xs bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                  <span className="font-bold text-slate-900">
+                    {(reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1)}
+                  </span>
+                  <span className="text-slate-400">
+                    ({reviews.length} {reviews.length === 1 ? "review" : "reviews"})
+                  </span>
+                </div>
+              ) : (
+                <span className="text-xs text-slate-400 font-medium">No reviews yet</span>
+              )}
               <span className="text-xs text-slate-400">•</span>
               <span className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Verified Stock</span>
+                <span>{product.totalStock > 0 ? "In Stock" : "Out of Stock"}</span>
               </span>
             </div>
 
@@ -486,7 +483,7 @@ export function ProductDetailPage() {
         </div>
       </div>
 
-      {/* Verified Customer Reviews Section */}
+      {/* Customer Reviews Section */}
       <section className="pt-12 border-t border-slate-200 space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -495,7 +492,7 @@ export function ProductDetailPage() {
               <span>Customer Feedback</span>
             </div>
             <h3 className="text-2xl font-bold font-heading text-slate-950 mt-1">
-              Verified Purchaser Reviews ({reviews.length})
+              Customer Reviews ({reviews.length})
             </h3>
           </div>
 
@@ -514,7 +511,7 @@ export function ProductDetailPage() {
             className="bg-slate-50 rounded-3xl p-6 sm:p-8 border border-slate-200 space-y-4 max-w-2xl animate-fadeIn"
           >
             <h4 className="font-heading font-bold text-sm text-slate-950">
-              Leave Your Verified Review
+              Share Your Review
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -583,6 +580,15 @@ export function ProductDetailPage() {
         )}
 
         {/* Reviews List */}
+        {reviews.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-10 text-center space-y-2">
+            <MessageSquare className="w-7 h-7 text-slate-300 mx-auto" />
+            <h4 className="text-sm font-bold text-slate-800">No reviews yet</h4>
+            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+              Be the first customer to share honest feedback about this product.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {reviews.map((rev) => (
             <div
@@ -611,16 +617,12 @@ export function ProductDetailPage() {
                 <div className="flex items-center gap-1.5 font-semibold text-slate-800">
                   <User className="w-3.5 h-3.5 text-slate-400" />
                   <span>{rev.author}</span>
-                  {rev.verifiedPurchase && (
-                    <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 font-bold">
-                      ✓ Verified Buyer
-                    </span>
-                  )}
                 </div>
               </div>
             </div>
           ))}
         </div>
+        )}
       </section>
 
       {/* Related Products */}
