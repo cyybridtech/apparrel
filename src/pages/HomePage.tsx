@@ -44,12 +44,37 @@ const FALLBACK_SLIDES: HeroSlide[] = [
   },
 ];
 
+const HOME_CACHE_KEY = "cyybrid_home_cache_v1";
+
+function readHomeCache(): { categories: Category[]; products: Product[] } | null {
+  try {
+    const raw = sessionStorage.getItem(HOME_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.categories) && Array.isArray(parsed?.products)) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
 export function HomePage() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [featuredProducts, setFeaturedProducts] = useState<Product[]>([]);
-  const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
+  const cached = useMemo(() => readHomeCache(), []);
+  const [categories, setCategories] = useState<Category[]>(() =>
+    cached ? cached.categories.filter((c) => c.slug !== "all") : []
+  );
+  const [featuredProducts, setFeaturedProducts] = useState<Product[]>(() => {
+    if (!cached) return [];
+    const featured = cached.products.filter((p) => p.isFeatured);
+    return (featured.length > 0 ? featured : cached.products).slice(0, 5);
+  });
+  const [trendingProducts, setTrendingProducts] = useState<Product[]>(() => {
+    if (!cached) return [];
+    const trending = cached.products.filter((p) => p.isTrending);
+    return (trending.length > 0 ? trending : cached.products).slice(0, 8);
+  });
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !cached);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [dragStartX, setDragStartX] = useState<number | null>(null);
@@ -62,11 +87,15 @@ export function HomePage() {
       try {
         const [cats, products] = await Promise.all([fetchCategories(), fetchProducts()]);
         if (!active) return;
-        setCategories(cats.filter((category) => category.slug !== "all"));
+        const visibleCats = cats.filter((category) => category.slug !== "all");
+        setCategories(visibleCats);
         const featured = products.filter((product) => product.isFeatured);
         const trending = products.filter((product) => product.isTrending);
         setFeaturedProducts((featured.length > 0 ? featured : products).slice(0, 5));
         setTrendingProducts((trending.length > 0 ? trending : products).slice(0, 8));
+        try {
+          sessionStorage.setItem(HOME_CACHE_KEY, JSON.stringify({ categories: cats, products }));
+        } catch {}
       } catch (error) {
         console.error("Failed to load home data", error);
       } finally {
