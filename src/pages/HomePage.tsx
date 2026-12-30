@@ -215,7 +215,7 @@ export function HomePage() {
                 transform: `translateX(calc(-${activeSlide * 100}% + ${dragOffsetPx}px))`,
               }}
             >
-              {heroSlides.map((slide) => (
+              {heroSlides.map((slide, idx) => (
                 <Link
                   key={slide.id}
                   to={slide.ctaTo}
@@ -227,6 +227,9 @@ export function HomePage() {
                     src={slide.image}
                     alt={slide.title}
                     draggable={false}
+                    loading={idx === 0 ? "eager" : "lazy"}
+                    decoding="async"
+                    fetchPriority={idx === 0 ? "high" : "low"}
                     className="h-full w-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.02]"
                   />
                   {/* Subtle bottom gradient + product name only */}

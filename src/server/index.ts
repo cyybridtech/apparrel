@@ -682,6 +682,7 @@ app.get("/api/categories", async (_req: Request, res: Response) => {
     const count = approved.filter((p) => p.category === cat.slug).length;
     return { ...cat, itemCount: count };
   });
+  res.setHeader("Cache-Control", "public, s-maxage=30, stale-while-revalidate=120");
   res.json({ success: true, categories: categoriesWithCounts });
 });
 
@@ -702,6 +703,7 @@ app.get("/api/sellers", async (_req: Request, res: Response) => {
     productCount: s.productCount ?? 0,
     status: s.status,
   }));
+  res.setHeader("Cache-Control", "public, s-maxage=30, stale-while-revalidate=120");
   res.json({ success: true, sellers: publicSellers });
 });
 
@@ -876,6 +878,7 @@ app.get("/api/products", async (req: Request, res: Response) => {
       break;
   }
 
+  res.setHeader("Cache-Control", "public, s-maxage=30, stale-while-revalidate=120");
   res.json({ success: true, count: enriched.length, products: enriched });
 });
 

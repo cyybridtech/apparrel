@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useState } from "react";
+import React, { Suspense, lazy, useLayoutEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { ToastProvider } from "./context/ToastContext";
 import { WishlistProvider } from "./context/WishlistContext";
@@ -13,20 +13,28 @@ import { SearchOverlay } from "./components/shop/SearchOverlay";
 import { CartDrawer } from "./components/cart/CartDrawer";
 import { CheckoutModal } from "./components/cart/CheckoutModal";
 
-// Luxury Pages
+// Keep homepage eager for instant first paint; lazy-load all other routes for speed
 import { HomePage } from "./pages/HomePage";
-import { ShopPage } from "./pages/ShopPage";
-import { ProductDetailPage } from "./pages/ProductDetailPage";
-import { WishlistPage } from "./pages/WishlistPage";
-import { OrderTrackingPage } from "./pages/OrderTrackingPage";
-import { AdminPortalPage } from "./pages/AdminPortalPage";
-import { AccountPage } from "./pages/AccountPage";
-import { AuthPage } from "./pages/AuthPage";
-import { DropsPage } from "./pages/DropsPage";
-import { EditorialPage } from "./pages/EditorialPage";
-import { FAQPage } from "./pages/FAQPage";
-import { AboutPage } from "./pages/AboutPage";
-import { ContactPage } from "./pages/ContactPage";
+const ShopPage = lazy(() => import("./pages/ShopPage").then((m) => ({ default: m.ShopPage })));
+const ProductDetailPage = lazy(() => import("./pages/ProductDetailPage").then((m) => ({ default: m.ProductDetailPage })));
+const WishlistPage = lazy(() => import("./pages/WishlistPage").then((m) => ({ default: m.WishlistPage })));
+const OrderTrackingPage = lazy(() => import("./pages/OrderTrackingPage").then((m) => ({ default: m.OrderTrackingPage })));
+const AdminPortalPage = lazy(() => import("./pages/AdminPortalPage").then((m) => ({ default: m.AdminPortalPage })));
+const AccountPage = lazy(() => import("./pages/AccountPage").then((m) => ({ default: m.AccountPage })));
+const AuthPage = lazy(() => import("./pages/AuthPage").then((m) => ({ default: m.AuthPage })));
+const DropsPage = lazy(() => import("./pages/DropsPage").then((m) => ({ default: m.DropsPage })));
+const EditorialPage = lazy(() => import("./pages/EditorialPage").then((m) => ({ default: m.EditorialPage })));
+const FAQPage = lazy(() => import("./pages/FAQPage").then((m) => ({ default: m.FAQPage })));
+const AboutPage = lazy(() => import("./pages/AboutPage").then((m) => ({ default: m.AboutPage })));
+const ContactPage = lazy(() => import("./pages/ContactPage").then((m) => ({ default: m.ContactPage })));
+
+function PageLoader() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center">
+      <div className="h-7 w-7 animate-spin rounded-full border-2 border-neutral-200 border-t-black" />
+    </div>
+  );
+}
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -59,26 +67,28 @@ function AppShell() {
 
       {/* Dynamic Page Content */}
       <main className="flex-1">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/shop" element={<ShopPage />} />
-          <Route path="/product/:slug" element={<ProductDetailPage />} />
-          <Route path="/drops" element={<DropsPage />} />
-          <Route path="/editorial" element={<EditorialPage />} />
-          <Route path="/signin" element={<AuthPage initialMode="login" />} />
-          <Route path="/login" element={<AuthPage initialMode="login" />} />
-          <Route path="/signup" element={<AuthPage initialMode="register" />} />
-          <Route path="/register" element={<AuthPage initialMode="register" />} />
-          <Route path="/account" element={<AccountPage />} />
-          <Route path="/wishlist" element={<WishlistPage />} />
-          <Route path="/track" element={<OrderTrackingPage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/contact" element={<ContactPage />} />
-          <Route path="/faq" element={<FAQPage />} />
-          <Route path="/admin" element={<AdminPortalPage />} />
-          <Route path="/secret-admin" element={<AdminPortalPage />} />
-          <Route path="*" element={<HomePage />} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/shop" element={<ShopPage />} />
+            <Route path="/product/:slug" element={<ProductDetailPage />} />
+            <Route path="/drops" element={<DropsPage />} />
+            <Route path="/editorial" element={<EditorialPage />} />
+            <Route path="/signin" element={<AuthPage initialMode="login" />} />
+            <Route path="/login" element={<AuthPage initialMode="login" />} />
+            <Route path="/signup" element={<AuthPage initialMode="register" />} />
+            <Route path="/register" element={<AuthPage initialMode="register" />} />
+            <Route path="/account" element={<AccountPage />} />
+            <Route path="/wishlist" element={<WishlistPage />} />
+            <Route path="/track" element={<OrderTrackingPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/contact" element={<ContactPage />} />
+            <Route path="/faq" element={<FAQPage />} />
+            <Route path="/admin" element={<AdminPortalPage />} />
+            <Route path="/secret-admin" element={<AdminPortalPage />} />
+            <Route path="*" element={<HomePage />} />
+          </Routes>
+        </Suspense>
       </main>
 
       {/* Modern Luxury Atelier Footer */}
