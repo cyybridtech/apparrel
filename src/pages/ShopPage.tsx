@@ -262,8 +262,8 @@ export function ShopPage() {
 
           {/* Product Cards Grid */}
           {loading ? (
-            <div className="grid grid-cols-2 gap-3 sm:gap-5">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                 <div key={n} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 animate-pulse">
                   <div className="aspect-square bg-slate-100 rounded-xl" />
                   <div className="h-4 bg-slate-100 rounded w-2/3" />
@@ -289,7 +289,7 @@ export function ShopPage() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:gap-5">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
               {sortedProducts.map((product) => (
                 <ProductCard
                   key={product.id}

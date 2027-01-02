@@ -1282,20 +1282,103 @@ app.patch("/api/orders/:id/delivery", requireAdminOrSeller, async (req: Request,
   res.json({ success: true, order });
 });
 
-// ─── Paystack Gateway ───────────────────────────────────────────
+// ─── Paystack Gateway (Live / Test via Vercel env vars) ─────────
 
 app.get("/api/paystack/config", (_req: Request, res: Response) => {
+  const secretConfigured = Boolean(process.env.PAYSTACK_SECRET_KEY);
   res.json({
     success: true,
+    enabled: secretConfigured,
     publicKey: process.env.PAYSTACK_PUBLIC_KEY || "",
-    currency: "GHS",
+    currency: process.env.PAYSTACK_CURRENCY || "GHS",
   });
 });
 
 app.post("/api/paystack/initialize", async (req: Request, res: Response) => {
-  return res.status(503).json({
-    error: "Payment initialization is disabled until transaction verification and order persistence are implemented.",
-  });
+  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  if (!secretKey) {
+    return res.status(503).json({
+      error: "Paystack is not configured yet. Add PAYSTACK_SECRET_KEY in Vercel Environment Variables.",
+    });
+  }
+
+  try {
+    const { email, amountCents, reference, callbackUrl, metadata } = req.body;
+    const numericAmount = Math.round(Number(amountCents || 0));
+    const cleanEmail = String(email || "").trim() || "customer@cyybrid.local";
+
+    if (numericAmount < 100) {
+      return res.status(400).json({ error: "Invalid payment amount." });
+    }
+
+    const paystackRes = await fetch("https://api.paystack.co/transaction/initialize", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: cleanEmail,
+        amount: numericAmount,
+        currency: process.env.PAYSTACK_CURRENCY || "GHS",
+        reference: reference || `CYYBRID_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+        ...(callbackUrl ? { callback_url: callbackUrl } : {}),
+        ...(metadata ? { metadata } : {}),
+      }),
+    });
+
+    const data: any = await paystackRes.json().catch(() => ({}));
+    if (!paystackRes.ok || !data?.status) {
+      return res.status(400).json({
+        error: data?.message || "Failed to initialize Paystack transaction.",
+      });
+    }
+
+    res.json({
+      success: true,
+      authorizationUrl: data.data.authorization_url,
+      accessCode: data.data.access_code,
+      reference: data.data.reference,
+    });
+  } catch (err: any) {
+    console.error("Paystack initialize error:", err?.message);
+    res.status(500).json({ error: err?.message || "Payment initialization failed." });
+  }
+});
+
+app.get("/api/paystack/verify/:reference", async (req: Request, res: Response) => {
+  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  if (!secretKey) {
+    return res.status(503).json({ error: "Paystack secret key is not configured." });
+  }
+
+  try {
+    const reference = String(req.params.reference || "").trim();
+    if (!reference) return res.status(400).json({ error: "Payment reference is required." });
+
+    const verifyRes = await fetch(
+      `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
+      { headers: { Authorization: `Bearer ${secretKey}` } }
+    );
+    const data: any = await verifyRes.json().catch(() => ({}));
+    if (!verifyRes.ok || !data?.status) {
+      return res.status(400).json({ verified: false, error: data?.message || "Verification failed." });
+    }
+
+    const paid = data.data?.status === "success";
+    res.json({
+      success: true,
+      verified: paid,
+      status: data.data?.status,
+      amountCents: data.data?.amount,
+      currency: data.data?.currency,
+      reference: data.data?.reference,
+      channel: data.data?.channel,
+    });
+  } catch (err: any) {
+    console.error("Paystack verify error:", err?.message);
+    res.status(500).json({ verified: false, error: err?.message || "Verification error." });
+  }
 });
 
 // ─── Seller & Admin Dashboard Operations ────────────────────────

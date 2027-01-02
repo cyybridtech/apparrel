@@ -184,6 +184,9 @@ export function AdminPortalPage() {
   const [adminOverview, setAdminOverview] = useState<SuperAdminOverview | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [inventoryLogs, setInventoryLogs] = useState<InventoryLog[]>([]);
+  const [restockSearch, setRestockSearch] = useState("");
+  const [restockCategory, setRestockCategory] = useState("all");
+  const [restockLowOnly, setRestockLowOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -1582,25 +1585,77 @@ export function AdminPortalPage() {
               </button>
             </div>
 
-            {products.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-3xl p-12 text-center space-y-3">
-                <Boxes className="w-10 h-10 text-slate-300 mx-auto" />
-                <h3 className="font-heading font-bold text-sm text-slate-900">No products in inventory yet</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Add your first product and it will automatically appear here for fast stock adjustments.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => openAddModal()}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-black text-white text-xs font-bold hover:bg-neutral-800"
-                >
-                  <Plus className="w-4 h-4 text-[#e5c675]" />
-                  <span>Add First Product</span>
-                </button>
+            {/* Fast Search & Filter Controls */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={restockSearch}
+                  onChange={(e) => setRestockSearch(e.target.value)}
+                  placeholder="Search by product name, brand, or SKU..."
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                />
               </div>
-            ) : (
+              <select
+                value={restockCategory}
+                onChange={(e) => setRestockCategory(e.target.value)}
+                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:border-black"
+              >
+                <option value="all">All Categories</option>
+                <option value="perfumes">Perfumes</option>
+                <option value="sneakers">Footwear &amp; Sneakers</option>
+                <option value="tops">Streetwear &amp; Apparel</option>
+                <option value="watches">Watches</option>
+                <option value="tech">Tech &amp; Audio</option>
+                <option value="bags">Bags</option>
+                <option value="body-sprays">Body Sprays</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setRestockLowOnly((prev) => !prev)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap ${
+                  restockLowOnly
+                    ? "bg-amber-500 text-white border-amber-500"
+                    : "bg-white text-slate-700 border-slate-200 hover:border-black"
+                }`}
+              >
+                Low Stock Only
+              </button>
+            </div>
+
+            {(() => {
+              const q = restockSearch.trim().toLowerCase();
+              const filtered = products.filter((prod) => {
+                if (restockCategory !== "all" && prod.category !== restockCategory) return false;
+                if (restockLowOnly && prod.totalStock > 10) return false;
+                if (!q) return true;
+                return (
+                  prod.name.toLowerCase().includes(q) ||
+                  prod.brand.toLowerCase().includes(q) ||
+                  prod.sku.toLowerCase().includes(q)
+                );
+              });
+
+              if (filtered.length === 0) {
+                return (
+                  <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center space-y-2">
+                    <Boxes className="w-9 h-9 text-slate-300 mx-auto" />
+                    <h3 className="font-heading font-bold text-sm text-slate-900">
+                      {products.length === 0 ? "No products in inventory yet" : "No matching products found"}
+                    </h3>
+                    <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                      {products.length === 0
+                        ? "Add your first product and it will automatically appear here."
+                        : "Try clearing your search or category filter."}
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
             <div className="space-y-4">
-              {products.map((prod) => (
+              {filtered.map((prod) => (
                 <div
                   key={prod.id}
                   className="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6"
@@ -1679,7 +1734,8 @@ export function AdminPortalPage() {
                 </div>
               ))}
             </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
