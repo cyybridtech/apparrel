@@ -227,21 +227,22 @@ export function AdminPortalPage() {
   const [payoutNote, setPayoutNote] = useState<string>("");
   const [payoutLoading, setPayoutLoading] = useState(false);
 
-  // Product Form State
+  // Product Form State (starts blank for new products)
   const [formName, setFormName] = useState("");
-  const [formBrand, setFormBrand] = useState("CYYBRID");
-  const [formCategory, setFormCategory] = useState("sneakers");
+  const [formBrand, setFormBrand] = useState("");
+  const [formCategory, setFormCategory] = useState("");
   const [formSubCategory, setFormSubCategory] = useState("General");
   const [formDescription, setFormDescription] = useState("");
-  const [formPriceCents, setFormPriceCents] = useState(120000);
-  const [formCompareAtCents, setFormCompareAtCents] = useState<number | undefined>(150000);
-  const [formColorway, setFormColorway] = useState("Standard");
-  const [formBadge, setFormBadge] = useState("NEW DROP");
+  const [formPriceCents, setFormPriceCents] = useState(0);
+  const [formCompareAtCents, setFormCompareAtCents] = useState<number | undefined>(undefined);
+  const [formColorway, setFormColorway] = useState("");
+  const [formBadge, setFormBadge] = useState("");
   const [formGender, setFormGender] = useState("Unisex");
   const [formSku, setFormSku] = useState("");
   const [formImages, setFormImages] = useState<string[]>([]);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [imageUploading, setImageUploading] = useState(false);
+  const [saveAndContinue, setSaveAndContinue] = useState(false);
 
   const handleLocalImageUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -614,47 +615,61 @@ export function AdminPortalPage() {
     }
   };
 
-  const openAddModal = (prodToEdit?: Product) => {
+  const openAddModal = (prodToEdit?: Product, duplicate = false) => {
     if (prodToEdit) {
-      setEditingProduct(prodToEdit);
-      setFormName(prodToEdit.name);
-      setFormBrand(prodToEdit.brand);
-      setFormCategory(prodToEdit.category);
-      setFormSubCategory(prodToEdit.subCategory);
-      setFormDescription(prodToEdit.description);
-      setFormPriceCents(prodToEdit.priceCents);
+      setEditingProduct(duplicate ? null : prodToEdit);
+      setFormName(duplicate ? `${prodToEdit.name} (Copy)` : prodToEdit.name);
+      setFormBrand(prodToEdit.brand || "");
+      setFormCategory(prodToEdit.category || "");
+      setFormSubCategory(prodToEdit.subCategory || "General");
+      setFormDescription(prodToEdit.description || "");
+      setFormPriceCents(prodToEdit.priceCents || 0);
       setFormCompareAtCents(prodToEdit.compareAtCents);
-      setFormColorway(prodToEdit.colorway);
+      setFormColorway(prodToEdit.colorway || "");
       setFormBadge(prodToEdit.badge || "");
       setFormGender(prodToEdit.gender || "Unisex");
-      setFormSku(prodToEdit.sku);
-      setFormImages(prodToEdit.images);
-      setFormSizes(prodToEdit.sizes);
+      setFormSku(duplicate ? `SKU-${Date.now().toString(36).toUpperCase()}` : prodToEdit.sku);
+      setFormImages(duplicate ? [] : prodToEdit.images || []);
+      setImageUrlInput("");
+      setFormSizes((prodToEdit.sizes || []).map((s) => ({ ...s })));
     } else {
       setEditingProduct(null);
       setFormName("");
-      setFormBrand("CYYBRID");
-      setFormCategory("sneakers");
+      setFormBrand("");
+      setFormCategory("");
       setFormSubCategory("General");
       setFormDescription("");
-      setFormPriceCents(85000);
-      setFormCompareAtCents(110000);
-      setFormColorway("Standard");
-      setFormBadge("NEW DROP");
+      setFormPriceCents(0);
+      setFormCompareAtCents(undefined);
+      setFormColorway("");
+      setFormBadge("");
       setFormGender("Unisex");
       setFormSku(`SKU-${Date.now().toString(36).toUpperCase()}`);
       setFormImages([]);
       setImageUrlInput("");
-      setFormSizes(getDefaultSizesForCategory("sneakers"));
+      setFormSizes([]);
     }
+    setSaveAndContinue(false);
     setIsAddModalOpen(true);
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const validImages = formImages.map((img) => img.trim()).filter((img) => img.length > 0);
-    if (!formName.trim() || formPriceCents <= 0 || formSizes.length === 0) {
-      error("Missing Information", "Please fill name, price, and at least one size variant.");
+    if (!formName.trim()) {
+      error("Missing Name", "Please enter a product title.");
+      return;
+    }
+    if (!formCategory) {
+      error("Category Required", "Please choose a category so the right sizes load.");
+      return;
+    }
+    if (formPriceCents <= 0) {
+      error("Price Required", "Please enter a selling price greater than 0.");
+      return;
+    }
+    if (formSizes.length === 0) {
+      error("Size Required", "Please add at least one size variant.");
       return;
     }
     if (validImages.length === 0) {
@@ -672,8 +687,8 @@ export function AdminPortalPage() {
         priceCents: formPriceCents,
         compareAtCents: formCompareAtCents || undefined,
         images: validImages,
-        colorway: formColorway,
-        badge: formBadge,
+        colorway: formColorway.trim(),
+        badge: formBadge.trim(),
         gender: formGender,
         sku: formSku,
         sizes: formSizes,
@@ -682,8 +697,19 @@ export function AdminPortalPage() {
       const res = await saveSellerProduct(payload, Boolean(editingProduct), editingProduct?.id);
       if (res.success) {
         success("Product Saved", `"${formName}" saved to marketplace catalog.`);
-        setIsAddModalOpen(false);
         loadPortalData();
+        if (saveAndContinue && !editingProduct) {
+          // Keep category, brand, and size structure ready for fast bulk entry
+          setFormName("");
+          setFormDescription("");
+          setFormColorway("");
+          setFormImages([]);
+          setImageUrlInput("");
+          setFormSku(`SKU-${Date.now().toString(36).toUpperCase()}`);
+          setSaveAndContinue(false);
+        } else {
+          setIsAddModalOpen(false);
+        }
       }
     } catch (err: any) {
       error("Save Failed", err.message);
@@ -1701,10 +1727,18 @@ export function AdminPortalPage() {
                       <td className="py-3.5 uppercase text-slate-600 font-medium">{prod.category}</td>
                       <td className="py-3.5 font-mono font-bold">{formatPrice(prod.priceCents)}</td>
                       <td className="py-3.5 font-mono font-bold">{prod.totalStock}</td>
-                      <td className="py-3.5 text-right space-x-2">
+                      <td className="py-3.5 text-right space-x-1 whitespace-nowrap">
+                        <button
+                          onClick={() => openAddModal(prod, true)}
+                          className="p-1.5 text-slate-500 hover:text-black hover:bg-slate-100 rounded-lg"
+                          title="Duplicate product"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
                         <button
                           onClick={() => openAddModal(prod)}
                           className="p-1.5 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-lg"
+                          title="Edit product"
                         >
                           <Edit className="w-4 h-4" />
                         </button>
@@ -2310,12 +2344,14 @@ export function AdminPortalPage() {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Brand</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Brand <span className="text-slate-400 font-normal">Optional</span>
+                  </label>
                   <input
                     type="text"
                     value={formBrand}
                     onChange={(e) => setFormBrand(e.target.value)}
-                    placeholder="e.g. CYYBRID"
+                    placeholder="e.g. Versace, Nike, ARMAF"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
                   />
                 </div>
@@ -2325,16 +2361,18 @@ export function AdminPortalPage() {
                     Category <span className="text-rose-500">*</span>
                   </label>
                   <select
+                    required
                     value={formCategory}
                     onChange={(e) => {
                       const nextCategory = e.target.value;
                       setFormCategory(nextCategory);
-                      if (!editingProduct) {
+                      if (!editingProduct && nextCategory) {
                         setFormSizes(getDefaultSizesForCategory(nextCategory));
                       }
                     }}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
                   >
+                    <option value="">Select a category...</option>
                     <option value="sneakers">Footwear &amp; Sneakers</option>
                     <option value="watches">Watches &amp; Horology</option>
                     <option value="tops">Streetwear, Dresses &amp; Apparel</option>
@@ -2354,16 +2392,19 @@ export function AdminPortalPage() {
                     min="0.01"
                     step="0.01"
                     required
-                    value={formPriceCents / 100 || ""}
-                    onChange={(e) => setFormPriceCents(Math.round(parseFloat(e.target.value || "0") * 100))}
-                    placeholder="850.00"
+                    value={formPriceCents > 0 ? formPriceCents / 100 : ""}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value || "0");
+                      setFormPriceCents(val > 0 ? Math.round(val * 100) : 0);
+                    }}
+                    placeholder="Enter price"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-black"
                   />
                 </div>
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Compare-At Price (GH₵) <span className="text-slate-400 font-normal">Optional</span>
+                    Old / Compare Price (GH₵) <span className="text-slate-400 font-normal">Optional</span>
                   </label>
                   <input
                     type="number"
@@ -2374,31 +2415,40 @@ export function AdminPortalPage() {
                       const val = parseFloat(e.target.value || "0");
                       setFormCompareAtCents(val > 0 ? Math.round(val * 100) : undefined);
                     }}
-                    placeholder="1100.00"
+                    placeholder="For showing a discount"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:outline-none focus:border-black"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Colorway</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Color / Scent Note <span className="text-slate-400 font-normal">Optional</span>
+                  </label>
                   <input
                     type="text"
                     value={formColorway}
                     onChange={(e) => setFormColorway(e.target.value)}
-                    placeholder="e.g. Obsidian Black / Gold"
+                    placeholder="e.g. Black, Gold, or Vanilla & Oud"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Badge</label>
-                  <input
-                    type="text"
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Highlight Tag <span className="text-slate-400 font-normal">Optional</span>
+                  </label>
+                  <select
                     value={formBadge}
                     onChange={(e) => setFormBadge(e.target.value)}
-                    placeholder="NEW DROP, LIMITED, BESTSELLER"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs uppercase text-slate-900 focus:bg-white focus:outline-none focus:border-black"
-                  />
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-black"
+                  >
+                    <option value="">None</option>
+                    <option value="NEW">New</option>
+                    <option value="BESTSELLER">Best Seller</option>
+                    <option value="POPULAR">Popular</option>
+                    <option value="LIMITED">Limited</option>
+                    <option value="ON SALE">On Sale</option>
+                  </select>
                 </div>
               </div>
 
@@ -2588,7 +2638,7 @@ export function AdminPortalPage() {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
@@ -2596,8 +2646,18 @@ export function AdminPortalPage() {
                 >
                   Cancel
                 </button>
+                {!editingProduct && (
+                  <button
+                    type="submit"
+                    onClick={() => setSaveAndContinue(true)}
+                    className="px-4 py-2.5 rounded-xl border border-black bg-white hover:bg-slate-50 text-black font-bold transition-colors"
+                  >
+                    Save &amp; Add Another
+                  </button>
+                )}
                 <button
                   type="submit"
+                  onClick={() => setSaveAndContinue(false)}
                   className="px-6 py-2.5 rounded-xl bg-black hover:bg-neutral-800 text-white font-bold transition-colors"
                 >
                   {editingProduct ? "Save Changes" : "Publish Product"}
