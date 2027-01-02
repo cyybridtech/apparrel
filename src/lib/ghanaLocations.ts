@@ -183,6 +183,20 @@ export function getCitiesForRegion(region: string): string[] {
   return GHANA_REGION_CITIES[region] || GHANA_REGION_CITIES["Greater Accra"];
 }
 
+export function formatGhanaDigitalAddress(value: string): string {
+  const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const letters = cleaned.slice(0, 2).replace(/[^A-Z]/g, "");
+  const restDigits = cleaned.slice(letters.length).replace(/\D/g, "").slice(0, 8);
+
+  if (!letters) return "";
+  if (restDigits.length === 0) return letters;
+  if (restDigits.length <= 3) return `${letters}-${restDigits}`;
+  if (restDigits.length <= 7) {
+    return `${letters}-${restDigits.slice(0, 3)}-${restDigits.slice(3)}`;
+  }
+  return `${letters}-${restDigits.slice(0, 4)}-${restDigits.slice(4, 8)}`;
+}
+
 export function isValidGhanaDigitalAddress(value: string): boolean {
   const cleaned = value.trim().toUpperCase();
   if (!cleaned) return true;

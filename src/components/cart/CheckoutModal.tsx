@@ -32,6 +32,7 @@ import {
 import {
   GHANA_REGIONS,
   getCitiesForRegion,
+  formatGhanaDigitalAddress,
   isValidGhanaDigitalAddress,
 } from "../../lib/ghanaLocations";
 import { LocationPickerModal } from "../checkout/LocationPickerModal";
@@ -443,6 +444,13 @@ export function CheckoutModal() {
       }));
       return;
     }
+    if (name === "digitalAddress") {
+      setFormData((prev) => ({
+        ...prev,
+        digitalAddress: formatGhanaDigitalAddress(value),
+      }));
+      return;
+    }
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -481,7 +489,7 @@ export function CheckoutModal() {
         customerName: formData.name.trim(),
         email: formData.email.trim(),
         phone: formData.phone.trim(),
-        address: formData.address.trim(),
+        address: formData.address.trim() || formData.digitalAddress.trim().toUpperCase(),
         city: formData.city,
         region: formData.region,
         postalCode: formData.digitalAddress.trim().toUpperCase(),
@@ -532,16 +540,16 @@ export function CheckoutModal() {
       error("Cart Empty", "Please add at least one item before checking out.");
       return;
     }
-    if (!formData.name.trim() || !formData.phone.trim() || !formData.address.trim()) {
-      error("Missing Details", "Please fill in your full name, phone number, and street address.");
+    if (!formData.name.trim() || !formData.phone.trim()) {
+      error("Missing Details", "Please fill in your full name and phone number.");
       return;
     }
     if (!formData.region || !formData.city) {
       error("Select Delivery Location", "Please choose your Region and City / Town.");
       return;
     }
-    if (formData.digitalAddress.trim() && !isValidGhanaDigitalAddress(formData.digitalAddress)) {
-      error("Invalid Digital Address", "GhanaPost GPS format should look like GA-183-8164.");
+    if (!formData.digitalAddress.trim() || !isValidGhanaDigitalAddress(formData.digitalAddress)) {
+      error("Valid GhanaPost GPS Required", "Please enter your GhanaPost GPS digital address (e.g. GA-183-8164).");
       return;
     }
     if (!acceptedTerms) {
@@ -873,31 +881,33 @@ export function CheckoutModal() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Street Address &amp; Landmark *
-                      </label>
-                      <input
-                        type="text"
-                        name="address"
-                        required
-                        value={formData.address}
-                        onChange={handleInputChange}
-                        placeholder="House No. / Street / Nearest Landmark"
-                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white transition-all"
-                      />
-                    </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        GhanaPost GPS (Optional)
+                        GhanaPost GPS *
                       </label>
                       <input
                         type="text"
                         name="digitalAddress"
+                        required
+                        maxLength={12}
+                        autoCapitalize="characters"
                         value={formData.digitalAddress}
                         onChange={handleInputChange}
                         placeholder="GA-183-8164"
                         className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono uppercase focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white transition-all"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Street Address &amp; Landmark (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        name="address"
+                        value={formData.address}
+                        onChange={handleInputChange}
+                        placeholder="House No. / Street / Nearest Landmark"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white transition-all"
                       />
                     </div>
                   </div>

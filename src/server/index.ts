@@ -1285,17 +1285,18 @@ app.patch("/api/orders/:id/delivery", requireAdminOrSeller, async (req: Request,
 // ─── Paystack Gateway (Live / Test via Vercel env vars) ─────────
 
 app.get("/api/paystack/config", (_req: Request, res: Response) => {
-  const secretConfigured = Boolean(process.env.PAYSTACK_SECRET_KEY);
+  const secretKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
+  const publicKey = (process.env.PAYSTACK_PUBLIC_KEY || "").trim();
   res.json({
     success: true,
-    enabled: secretConfigured,
-    publicKey: process.env.PAYSTACK_PUBLIC_KEY || "",
-    currency: process.env.PAYSTACK_CURRENCY || "GHS",
+    enabled: Boolean(secretKey),
+    publicKey,
+    currency: (process.env.PAYSTACK_CURRENCY || "GHS").trim(),
   });
 });
 
 app.post("/api/paystack/initialize", async (req: Request, res: Response) => {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  const secretKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
   if (!secretKey) {
     return res.status(503).json({
       error: "Paystack is not configured yet. Add PAYSTACK_SECRET_KEY in Vercel Environment Variables.",
@@ -1347,7 +1348,7 @@ app.post("/api/paystack/initialize", async (req: Request, res: Response) => {
 });
 
 app.get("/api/paystack/verify/:reference", async (req: Request, res: Response) => {
-  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  const secretKey = (process.env.PAYSTACK_SECRET_KEY || "").trim();
   if (!secretKey) {
     return res.status(503).json({ error: "Paystack secret key is not configured." });
   }
