@@ -442,15 +442,70 @@ export async function fetchProductBySlug(
   return { product, related };
 }
 
-export async function fetchPaystackConfig(): Promise<{ publicKey: string; currency: string }> {
+export async function fetchPaystackConfig(): Promise<{
+  enabled?: boolean;
+  publicKey: string;
+  currency: string;
+}> {
   try {
     const res = await fetch(`${API_BASE}/api/paystack/config`);
     if (res.ok) return await res.json();
   } catch {}
   return {
+    enabled: false,
     publicKey: "",
     currency: "GHS",
   };
+}
+
+export async function initializePaystackTransaction(payload: {
+  email: string;
+  amountCents: number;
+  reference?: string;
+  callbackUrl?: string;
+  metadata?: Record<string, any>;
+}): Promise<{
+  success: boolean;
+  authorizationUrl: string;
+  accessCode: string;
+  reference: string;
+}> {
+  const res = await fetch(`${API_BASE}/api/paystack/initialize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {}
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `Failed to initialize payment (${res.status}).`);
+  }
+  return data;
+}
+
+export async function verifyPaystackPayment(reference: string): Promise<{
+  success: boolean;
+  verified: boolean;
+  status?: string;
+  amountCents?: number;
+  currency?: string;
+  reference?: string;
+  channel?: string;
+  error?: string;
+}> {
+  const res = await fetch(`${API_BASE}/api/paystack/verify/${encodeURIComponent(reference)}`);
+  const text = await res.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {}
+  if (!res.ok) {
+    throw new Error(data?.error || `Payment verification failed (${res.status}).`);
+  }
+  return data;
 }
 
 export async function createOrder(orderData: any): Promise<{ success: boolean; order: Order }> {
