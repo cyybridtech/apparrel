@@ -67,6 +67,11 @@ import {
   addAdminTeamMember,
   updateAdminTeamMember,
   deleteAdminTeamMember,
+  fetchAdminSlides,
+  createAdminSlide,
+  updateAdminSlide,
+  deleteAdminSlide,
+  HeroSlideItem,
   completeSecuritySetup,
   authLogin,
   fetchCurrentUser,
@@ -173,9 +178,18 @@ export function AdminPortalPage() {
   const [showSecPassword, setShowSecPassword] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
-    "overview" | "team" | "restock" | "products" | "orders" | "audit" | "profile"
+    "overview" | "team" | "restock" | "products" | "orders" | "slideshow" | "audit" | "profile"
   >("overview");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const [slides, setSlides] = useState<HeroSlideItem[]>([]);
+  const [slideMode, setSlideMode] = useState<"product" | "custom">("product");
+  const [slideProductSearch, setSlideProductSearch] = useState("");
+  const [slideTitle, setSlideTitle] = useState("");
+  const [slideImageUrl, setSlideImageUrl] = useState("");
+  const [slideLinkUrl, setSlideLinkUrl] = useState("/shop");
+  const [slideSaving, setSlideSaving] = useState(false);
+  const [slideUploading, setSlideUploading] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -302,13 +316,14 @@ export function AdminPortalPage() {
     setLoading(true);
     try {
       if (currentUser.role === "admin") {
-        const [overview, prods, ords, audLogs, invLogs, team] = await Promise.all([
+        const [overview, prods, ords, audLogs, invLogs, team, adminSlides] = await Promise.all([
           fetchAdminOverview().catch(() => null),
           fetchSellerProducts().catch(() => []),
           fetchSellerOrders().catch(() => []),
           fetchAuditLogs().catch(() => []),
           fetchInventoryLogs().catch(() => []),
           fetchAdminTeam().catch(() => []),
+          fetchAdminSlides().catch(() => []),
         ]);
         if (overview) setAdminOverview(overview);
         setProducts(prods);
@@ -316,6 +331,7 @@ export function AdminPortalPage() {
         setAuditLogs(audLogs);
         setInventoryLogs(invLogs);
         setTeamMembers(team);
+        setSlides(adminSlides);
       } else {
         const [analytics, prods, ords, invLogs] = await Promise.all([
           fetchSellerAnalytics(currentUser.sellerId).catch(() => null),
@@ -908,7 +924,7 @@ export function AdminPortalPage() {
 
   const isAdminRole = currentUser?.role === "admin";
   const navItems: {
-    id: "overview" | "team" | "restock" | "products" | "orders" | "audit" | "profile";
+    id: "overview" | "team" | "restock" | "products" | "orders" | "slideshow" | "audit" | "profile";
     label: string;
     subtitle: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -920,6 +936,14 @@ export function AdminPortalPage() {
       label: isAdminRole ? "Overview" : "Dashboard",
       subtitle: isAdminRole ? "Revenue, seller balances, and platform health." : "Your store sales, stock alerts, and net earnings.",
       icon: LayoutDashboard,
+    },
+    {
+      id: "slideshow",
+      label: "Slideshow & Ads",
+      subtitle: "Choose products or upload custom ads for the homepage banner.",
+      icon: ImageIcon,
+      badge: slides.length,
+      adminOnly: true,
     },
     {
       id: "restock",
@@ -1898,6 +1922,342 @@ export function AdminPortalPage() {
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* SLIDESHOW & ADS MANAGER TAB (SUPER ADMIN ONLY) */}
+        {activeTab === "slideshow" && isAdminRole && (
+          <div className="space-y-6 animate-fadeIn">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h2 className="font-heading font-bold text-xl text-slate-950">Homepage Slideshow &amp; Ads</h2>
+                <p className="text-xs text-slate-500">
+                  Pick products from your catalog or upload custom advertisements to show on the main page slider.
+                </p>
+              </div>
+              <Link
+                to="/"
+                target="_blank"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 hover:border-black self-start"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Preview Homepage</span>
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left: Add New Slide Panel */}
+              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 h-fit">
+                <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setSlideMode("product")}
+                    className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                      slideMode === "product" ? "bg-white text-black shadow-xs" : "text-slate-500 hover:text-black"
+                    }`}
+                  >
+                    Pick Product
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSlideMode("custom")}
+                    className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                      slideMode === "custom" ? "bg-white text-black shadow-xs" : "text-slate-500 hover:text-black"
+                    }`}
+                  >
+                    Custom Ad
+                  </button>
+                </div>
+
+                {slideMode === "product" ? (
+                  <div className="space-y-3">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={slideProductSearch}
+                        onChange={(e) => setSlideProductSearch(e.target.value)}
+                        placeholder="Search products to feature..."
+                        className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:border-black"
+                      />
+                    </div>
+                    <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
+                      {products
+                        .filter((p) => {
+                          const q = slideProductSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q);
+                        })
+                        .slice(0, 30)
+                        .map((prod) => {
+                          const alreadyAdded = slides.some((s) => s.productId === prod.id);
+                          return (
+                            <div
+                              key={prod.id}
+                              className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <img
+                                  src={prod.images[0]}
+                                  alt={prod.name}
+                                  className="w-11 h-11 rounded-lg object-cover bg-white border border-slate-200 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-slate-900 truncate">{prod.name}</div>
+                                  <div className="text-[10px] text-slate-500 truncate">{prod.brand} · {formatPrice(prod.priceCents)}</div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={slideSaving || alreadyAdded}
+                                onClick={async () => {
+                                  setSlideSaving(true);
+                                  try {
+                                    const res = await createAdminSlide({
+                                      slideType: "product",
+                                      productId: prod.id,
+                                      title: prod.name,
+                                      imageUrl: prod.images[0] || "",
+                                      linkUrl: `/product/${prod.slug}`,
+                                      sortOrder: slides.length,
+                                      active: true,
+                                    });
+                                    setSlides((prev) => [...prev, res.slide]);
+                                    success("Added to Slideshow", `"${prod.name}" is now on the homepage slider.`);
+                                  } catch (err: any) {
+                                    error("Failed", err.message);
+                                  } finally {
+                                    setSlideSaving(false);
+                                  }
+                                }}
+                                className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                                  alreadyAdded
+                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                    : "bg-black text-white hover:bg-neutral-800"
+                                }`}
+                              >
+                                {alreadyAdded ? "Added" : "Add"}
+                              </button>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                ) : (
+                  <form
+                    className="space-y-3.5 text-xs"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!slideTitle.trim() || !slideImageUrl.trim()) {
+                        error("Missing Info", "Enter an ad name and upload or paste an image.");
+                        return;
+                      }
+                      setSlideSaving(true);
+                      try {
+                        const res = await createAdminSlide({
+                          slideType: "custom",
+                          productId: null,
+                          title: slideTitle.trim(),
+                          imageUrl: slideImageUrl.trim(),
+                          linkUrl: slideLinkUrl.trim() || "/shop",
+                          sortOrder: slides.length,
+                          active: true,
+                        });
+                        setSlides((prev) => [...prev, res.slide]);
+                        setSlideTitle("");
+                        setSlideImageUrl("");
+                        setSlideLinkUrl("/shop");
+                        success("Ad Slide Published", "Your custom advertisement is live on the homepage.");
+                      } catch (err: any) {
+                        error("Failed", err.message);
+                      } finally {
+                        setSlideSaving(false);
+                      }
+                    }}
+                  >
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Slide / Ad Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={slideTitle}
+                        onChange={(e) => setSlideTitle(e.target.value)}
+                        placeholder="e.g. Weekend Perfume Sale"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:outline-none focus:border-black"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Picture <span className="text-rose-500">*</span>
+                      </label>
+                      <label className="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center cursor-pointer hover:border-black mb-2">
+                        <Upload className="w-4 h-4 text-slate-500" />
+                        <span className="text-[11px] font-bold text-slate-800">
+                          {slideUploading ? "Uploading..." : "Upload banner from device"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setSlideUploading(true);
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              const img = new Image();
+                              img.onload = () => {
+                                const maxW = 1400;
+                                const scale = Math.min(1, maxW / img.width);
+                                const canvas = document.createElement("canvas");
+                                canvas.width = Math.max(1, Math.round(img.width * scale));
+                                canvas.height = Math.max(1, Math.round(img.height * scale));
+                                const ctx = canvas.getContext("2d");
+                                if (ctx) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                                setSlideImageUrl(ctx ? canvas.toDataURL("image/jpeg", 0.82) : String(reader.result));
+                                setSlideUploading(false);
+                              };
+                              img.onerror = () => setSlideUploading(false);
+                              img.src = String(reader.result);
+                            };
+                            reader.onerror = () => setSlideUploading(false);
+                            reader.readAsDataURL(file);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                      <input
+                        type="url"
+                        value={slideImageUrl.startsWith("data:") ? "" : slideImageUrl}
+                        onChange={(e) => setSlideImageUrl(e.target.value)}
+                        placeholder="Or paste image URL (https://...)"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:outline-none focus:border-black"
+                      />
+                      {slideImageUrl && (
+                        <div className="mt-2 relative aspect-[21/9] rounded-xl overflow-hidden border border-slate-200 bg-neutral-950">
+                          <img src={slideImageUrl} alt="Preview" className="w-full h-full object-cover" />
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-3 py-2 text-white font-bold text-xs truncate">
+                            {slideTitle || "Ad title preview"}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        Link When Tapped <span className="text-slate-400 font-normal">Optional</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={slideLinkUrl}
+                        onChange={(e) => setSlideLinkUrl(e.target.value)}
+                        placeholder="/shop or /shop?category=perfumes"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:outline-none focus:border-black"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={slideSaving || slideUploading}
+                      className="w-full py-3 rounded-xl bg-black hover:bg-neutral-800 text-white font-bold transition-colors disabled:opacity-60"
+                    >
+                      {slideSaving ? "Saving..." : "Add Ad Slide"}
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Right: Active Slideshow List */}
+              <div className="lg:col-span-7 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-heading font-bold text-sm text-slate-950">
+                    Current Slides ({slides.length})
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    {slides.length === 0
+                      ? "Showing featured products until you add slides."
+                      : "Displayed on homepage in this order."}
+                  </span>
+                </div>
+
+                {slides.length === 0 ? (
+                  <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center space-y-2">
+                    <ImageIcon className="w-8 h-8 text-slate-300 mx-auto" />
+                    <p className="text-sm font-bold text-slate-800">No custom slides yet</p>
+                    <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                      Pick products on the left or upload a custom ad banner to control exactly what visitors see on the homepage.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {slides.map((slide, idx) => (
+                      <div
+                        key={slide.id}
+                        className={`bg-white border rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center gap-3 ${
+                          slide.active ? "border-slate-200" : "border-slate-200 opacity-60"
+                        }`}
+                      >
+                        <img
+                          src={slide.imageUrl}
+                          alt={slide.title}
+                          className="w-full sm:w-32 aspect-[16/9] rounded-xl object-cover bg-neutral-900 shrink-0"
+                        />
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 uppercase">
+                              #{idx + 1} · {slide.slideType === "product" ? "Product" : "Ad"}
+                            </span>
+                            {!slide.active && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                                Hidden
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="font-heading font-bold text-sm text-slate-950 truncate">{slide.title}</h4>
+                          <p className="text-[11px] font-mono text-slate-400 truncate">{slide.linkUrl}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await updateAdminSlide(slide.id, { active: !slide.active });
+                                setSlides((prev) => prev.map((s) => (s.id === slide.id ? res.slide : s)));
+                              } catch (err: any) {
+                                error("Update Failed", err.message);
+                              }
+                            }}
+                            className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700"
+                            title={slide.active ? "Hide slide" : "Show slide"}
+                          >
+                            {slide.active ? <ToggleRight className="w-4 h-4 text-emerald-600" /> : <ToggleLeft className="w-4 h-4 text-slate-400" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await deleteAdminSlide(slide.id);
+                                setSlides((prev) => prev.filter((s) => s.id !== slide.id));
+                                success("Removed", "Slide removed from homepage.");
+                              } catch (err: any) {
+                                error("Delete Failed", err.message);
+                              }
+                            }}
+                            className="p-2 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600"
+                            title="Delete slide"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 

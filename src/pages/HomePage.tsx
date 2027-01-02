@@ -12,7 +12,7 @@ import {
   Watch,
   Zap,
 } from "lucide-react";
-import { fetchCategories, fetchProducts, Product, Category } from "../lib/api";
+import { fetchCategories, fetchProducts, fetchHeroSlides, Product, Category, HeroSlideItem } from "../lib/api";
 import { ProductCard } from "../components/shop/ProductCard";
 import { QuickViewModal } from "../components/shop/QuickViewModal";
 import "../styles/home.css";
@@ -46,7 +46,7 @@ const FALLBACK_SLIDES: HeroSlide[] = [
 
 const HOME_CACHE_KEY = "cyybrid_home_cache_v1";
 
-function readHomeCache(): { categories: Category[]; products: Product[] } | null {
+function readHomeCache(): { categories: Category[]; products: Product[]; slides?: HeroSlideItem[] } | null {
   try {
     const raw = sessionStorage.getItem(HOME_CACHE_KEY);
     if (!raw) return null;
@@ -62,6 +62,9 @@ export function HomePage() {
   const cached = useMemo(() => readHomeCache(), []);
   const [categories, setCategories] = useState<Category[]>(() =>
     cached ? cached.categories.filter((c) => c.slug !== "all") : []
+  );
+  const [managedSlides, setManagedSlides] = useState<HeroSlideItem[]>(() =>
+    Array.isArray(cached?.slides) ? cached!.slides! : []
   );
   const [featuredProducts, setFeaturedProducts] = useState<Product[]>(() => {
     if (!cached) return [];
@@ -85,16 +88,21 @@ export function HomePage() {
 
     async function loadData() {
       try {
-        const [cats, products] = await Promise.all([fetchCategories(), fetchProducts()]);
+        const [cats, products, customSlides] = await Promise.all([
+          fetchCategories(),
+          fetchProducts(),
+          fetchHeroSlides(),
+        ]);
         if (!active) return;
         const visibleCats = cats.filter((category) => category.slug !== "all");
         setCategories(visibleCats);
+        setManagedSlides(customSlides);
         const featured = products.filter((product) => product.isFeatured);
         const trending = products.filter((product) => product.isTrending);
         setFeaturedProducts((featured.length > 0 ? featured : products).slice(0, 5));
         setTrendingProducts((trending.length > 0 ? trending : products).slice(0, 8));
         try {
-          sessionStorage.setItem(HOME_CACHE_KEY, JSON.stringify({ categories: cats, products }));
+          sessionStorage.setItem(HOME_CACHE_KEY, JSON.stringify({ categories: cats, products, slides: customSlides }));
         } catch {}
       } catch (error) {
         console.error("Failed to load home data", error);
@@ -110,6 +118,18 @@ export function HomePage() {
   }, []);
 
   const heroSlides = useMemo<HeroSlide[]>(() => {
+    if (managedSlides.length > 0) {
+      return managedSlides.map((s) => ({
+        id: `managed-${s.id}`,
+        badge: s.slideType === "product" ? "Featured" : "Promo",
+        eyebrow: "CYYBRID",
+        title: s.title,
+        subtitle: "",
+        image: s.imageUrl,
+        ctaLabel: "Shop Now",
+        ctaTo: s.linkUrl || "/shop",
+      }));
+    }
     const adPool = featuredProducts.length > 0 ? featuredProducts : trendingProducts.slice(0, 4);
     if (adPool.length === 0) return FALLBACK_SLIDES;
 
@@ -133,7 +153,7 @@ export function HomePage() {
         discountPercent,
       };
     });
-  }, [featuredProducts, trendingProducts]);
+  }, [managedSlides, featuredProducts, trendingProducts]);
 
   useEffect(() => {
     setActiveSlide(0);

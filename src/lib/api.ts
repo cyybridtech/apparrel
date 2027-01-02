@@ -731,3 +731,82 @@ export async function deleteAdminTeamMember(id: number): Promise<any> {
   setPersistedTeam(current.filter((m) => m.id !== id));
   return data;
 }
+
+// ─── Homepage Slideshow Manager ─────────────────────────────────
+
+export interface HeroSlideItem {
+  id: number;
+  slideType: "product" | "custom";
+  productId: number | null;
+  title: string;
+  imageUrl: string;
+  linkUrl: string;
+  sortOrder: number;
+  active: boolean;
+  createdAt: string;
+}
+
+export async function fetchHeroSlides(): Promise<HeroSlideItem[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/slides`);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.slides)) return data.slides;
+    }
+  } catch {}
+  return [];
+}
+
+export async function fetchAdminSlides(): Promise<HeroSlideItem[]> {
+  const res = await fetch(`${API_BASE}/api/admin/slides`, {
+    headers: getAuthHeaders(),
+  });
+  if (res.ok) {
+    const data = await res.json();
+    return Array.isArray(data.slides) ? data.slides : [];
+  }
+  return [];
+}
+
+export async function createAdminSlide(payload: {
+  slideType: "product" | "custom";
+  productId?: number | null;
+  title: string;
+  imageUrl: string;
+  linkUrl?: string;
+  sortOrder?: number;
+  active?: boolean;
+}): Promise<{ success: boolean; slide: HeroSlideItem }> {
+  const res = await fetch(`${API_BASE}/api/admin/slides`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Failed to add slide.");
+  return data;
+}
+
+export async function updateAdminSlide(
+  id: number,
+  payload: Partial<Pick<HeroSlideItem, "title" | "imageUrl" | "linkUrl" | "sortOrder" | "active">>
+): Promise<{ success: boolean; slide: HeroSlideItem }> {
+  const res = await fetch(`${API_BASE}/api/admin/slides/${id}`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Failed to update slide.");
+  return data;
+}
+
+export async function deleteAdminSlide(id: number): Promise<any> {
+  const res = await fetch(`${API_BASE}/api/admin/slides/${id}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Failed to delete slide.");
+  return data;
+}

@@ -2171,6 +2171,202 @@ app.delete("/api/admin/team/:id", requireAdmin, async (req: Request, res: Respon
   }
 });
 
+// ─── Homepage Slideshow (TiDB hero_slides) ──────────────────────
+interface StoredHeroSlide {
+  id: number;
+  slideType: "product" | "custom";
+  productId: number | null;
+  title: string;
+  imageUrl: string;
+  linkUrl: string;
+  sortOrder: number;
+  active: boolean;
+  createdAt: string;
+}
+
+let memorySlides: StoredHeroSlide[] = [];
+let slidesTableReady: Promise<void> | null = null;
+
+async function ensureSlidesTable(): Promise<boolean> {
+  if (!pool) return false;
+  if (!slidesTableReady) {
+    slidesTableReady = (async () => {
+      await pool.execute(`
+        CREATE TABLE IF NOT EXISTS hero_slides (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          slide_type VARCHAR(20) NOT NULL DEFAULT 'custom',
+          product_id INT NULL,
+          title VARCHAR(255) NOT NULL,
+          image_url LONGTEXT NOT NULL,
+          link_url VARCHAR(512) NOT NULL DEFAULT '/shop',
+          sort_order INT NOT NULL DEFAULT 0,
+          active TINYINT(1) NOT NULL DEFAULT 1,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+      `);
+    })().catch((err) => {
+      slidesTableReady = null;
+      throw err;
+    });
+  }
+  await slidesTableReady;
+  return true;
+}
+
+function mapSlideRow(row: any): StoredHeroSlide {
+  return {
+    id: Number(row.id),
+    slideType: row.slide_type === "product" ? "product" : "custom",
+    productId: row.product_id != null ? Number(row.product_id) : null,
+    title: String(row.title || ""),
+    imageUrl: String(row.image_url || ""),
+    linkUrl: String(row.link_url || "/shop"),
+    sortOrder: Number(row.sort_order || 0),
+    active: Boolean(row.active),
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+// Public active slides
+app.get("/api/slides", async (_req: Request, res: Response) => {
+  try {
+    if (pool && (await ensureSlidesTable())) {
+      const [rows]: any = await pool.execute(
+        `SELECT * FROM hero_slides WHERE active = 1 ORDER BY sort_order ASC, id DESC`
+      );
+      res.setHeader("Cache-Control", "public, s-maxage=30, stale-while-revalidate=120");
+      return res.json({ success: true, slides: (rows || []).map(mapSlideRow) });
+    }
+    res.json({
+      success: true,
+      slides: memorySlides
+        .filter((s) => s.active)
+        .sort((a, b) => a.sortOrder - b.sortOrder || b.id - a.id),
+    });
+  } catch (err: any) {
+    console.error("Failed to fetch slides:", err?.code || err?.message);
+    res.json({ success: true, slides: [] });
+  }
+});
+
+// Admin: list all slides
+app.get("/api/admin/slides", requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    if (pool && (await ensureSlidesTable())) {
+      const [rows]: any = await pool.execute(
+        `SELECT * FROM hero_slides ORDER BY sort_order ASC, id DESC`
+      );
+      return res.json({ success: true, slides: (rows || []).map(mapSlideRow) });
+    }
+    res.json({
+      success: true,
+      slides: [...memorySlides].sort((a, b) => a.sortOrder - b.sortOrder || b.id - a.id),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to load slideshow." });
+  }
+});
+
+// Admin: add a slide (product or custom advertisement)
+app.post("/api/admin/slides", requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const session = (req as any).userSession;
+    const { slideType = "custom", productId = null, title, imageUrl, linkUrl = "/shop", sortOrder = 0, active = true } = req.body;
+    const cleanTitle = String(title || "").trim();
+    const cleanImage = String(imageUrl || "").trim();
+    const cleanLink = String(linkUrl || "/shop").trim() || "/shop";
+    const cleanType = slideType === "product" ? "product" : "custom";
+
+    if (!cleanTitle || !cleanImage) {
+      return res.status(400).json({ error: "Please provide both a slide name and an image." });
+    }
+
+    if (pool && (await ensureSlidesTable())) {
+      const [result]: any = await pool.execute(
+        `INSERT INTO hero_slides (slide_type, product_id, title, image_url, link_url, sort_order, active)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [cleanType, productId ? Number(productId) : null, cleanTitle, cleanImage, cleanLink, Number(sortOrder || 0), active ? 1 : 0]
+      );
+      const [rows]: any = await pool.execute(`SELECT * FROM hero_slides WHERE id = ? LIMIT 1`, [result.insertId]);
+      const created = mapSlideRow(rows[0]);
+      await persistAuditLog(session.name, "admin", "Slide Added", cleanTitle, `Added ${cleanType} slide to homepage slideshow.`);
+      return res.status(201).json({ success: true, slide: created });
+    }
+
+    const slide: StoredHeroSlide = {
+      id: Date.now(),
+      slideType: cleanType,
+      productId: productId ? Number(productId) : null,
+      title: cleanTitle,
+      imageUrl: cleanImage,
+      linkUrl: cleanLink,
+      sortOrder: Number(sortOrder || 0),
+      active: Boolean(active),
+      createdAt: new Date().toISOString(),
+    };
+    memorySlides.push(slide);
+    res.status(201).json({ success: true, slide });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to add slide." });
+  }
+});
+
+// Admin: update a slide
+app.put("/api/admin/slides/:id", requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    const { title, imageUrl, linkUrl, sortOrder, active } = req.body;
+
+    if (pool && (await ensureSlidesTable())) {
+      const [existingRows]: any = await pool.execute(`SELECT * FROM hero_slides WHERE id = ? LIMIT 1`, [id]);
+      if (!existingRows || existingRows.length === 0) {
+        return res.status(404).json({ error: "Slide not found." });
+      }
+      const existing = existingRows[0];
+      await pool.execute(
+        `UPDATE hero_slides SET title = ?, image_url = ?, link_url = ?, sort_order = ?, active = ? WHERE id = ?`,
+        [
+          title !== undefined ? String(title).trim() : existing.title,
+          imageUrl !== undefined ? String(imageUrl).trim() : existing.image_url,
+          linkUrl !== undefined ? String(linkUrl).trim() || "/shop" : existing.link_url,
+          sortOrder !== undefined ? Number(sortOrder) : existing.sort_order,
+          typeof active === "boolean" ? (active ? 1 : 0) : existing.active,
+          id,
+        ]
+      );
+      const [rows]: any = await pool.execute(`SELECT * FROM hero_slides WHERE id = ? LIMIT 1`, [id]);
+      return res.json({ success: true, slide: mapSlideRow(rows[0]) });
+    }
+
+    const slide = memorySlides.find((s) => s.id === id);
+    if (!slide) return res.status(404).json({ error: "Slide not found." });
+    if (title !== undefined) slide.title = String(title).trim();
+    if (imageUrl !== undefined) slide.imageUrl = String(imageUrl).trim();
+    if (linkUrl !== undefined) slide.linkUrl = String(linkUrl).trim() || "/shop";
+    if (sortOrder !== undefined) slide.sortOrder = Number(sortOrder);
+    if (typeof active === "boolean") slide.active = active;
+    res.json({ success: true, slide });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to update slide." });
+  }
+});
+
+// Admin: delete a slide
+app.delete("/api/admin/slides/:id", requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = Number(req.params.id);
+    if (pool && (await ensureSlidesTable())) {
+      await pool.execute(`DELETE FROM hero_slides WHERE id = ?`, [id]);
+      return res.json({ success: true, deletedId: id });
+    }
+    memorySlides = memorySlides.filter((s) => s.id !== id);
+    res.json({ success: true, deletedId: id });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to delete slide." });
+  }
+});
+
 // Audit Logs (reads live TiDB store_audit_logs)
 app.get("/api/admin/audit-logs", requireAdmin, async (_req: Request, res: Response) => {
   if (pool && (await ensureOpsTables())) {
