@@ -239,9 +239,7 @@ export function AdminPortalPage() {
   const [formBadge, setFormBadge] = useState("NEW DROP");
   const [formGender, setFormGender] = useState("Unisex");
   const [formSku, setFormSku] = useState("");
-  const [formImages, setFormImages] = useState<string[]>([
-    "https://images.unsplash.com/photo-1552346154-21d32810aba3?q=80&w=1000",
-  ]);
+  const [formImages, setFormImages] = useState<string[]>([]);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [imageUploading, setImageUploading] = useState(false);
 
@@ -278,7 +276,7 @@ export function AdminPortalPage() {
         uploaded.push(dataUrl);
       }
       if (uploaded.length > 0) {
-        setFormImages((prev) => [...uploaded, ...prev.filter((u) => u && !u.startsWith("https://images.unsplash.com/photo-1552346154-21d32810aba3"))].slice(0, 6));
+        setFormImages((prev) => [...uploaded, ...prev.filter(Boolean)].slice(0, 6));
         success("Image Uploaded", `${uploaded.length} photo${uploaded.length > 1 ? "s" : ""} ready to publish.`);
       }
     } catch (err: any) {
@@ -645,7 +643,8 @@ export function AdminPortalPage() {
       setFormBadge("NEW DROP");
       setFormGender("Unisex");
       setFormSku(`SKU-${Date.now().toString(36).toUpperCase()}`);
-      setFormImages(["https://images.unsplash.com/photo-1552346154-21d32810aba3?q=80&w=1000"]);
+      setFormImages([]);
+      setImageUrlInput("");
       setFormSizes(getDefaultSizesForCategory("sneakers"));
     }
     setIsAddModalOpen(true);
@@ -653,8 +652,13 @@ export function AdminPortalPage() {
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    const validImages = formImages.map((img) => img.trim()).filter((img) => img.length > 0);
     if (!formName.trim() || formPriceCents <= 0 || formSizes.length === 0) {
       error("Missing Information", "Please fill name, price, and at least one size variant.");
+      return;
+    }
+    if (validImages.length === 0) {
+      error("Photo Required", "Please upload a product photo or add an image URL before publishing.");
       return;
     }
 
@@ -667,7 +671,7 @@ export function AdminPortalPage() {
         description: formDescription,
         priceCents: formPriceCents,
         compareAtCents: formCompareAtCents || undefined,
-        images: formImages.filter((img) => img.trim().length > 0),
+        images: validImages,
         colorway: formColorway,
         badge: formBadge,
         gender: formGender,
